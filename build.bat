@@ -10,7 +10,7 @@ echo.
 echo  Building ELITE IPTV Recorder v1.0.0...
 echo  ========================================
 
-set OUT=C:\Users\eddyd\Documents\VS Code\iptv-recorder\Packaged Builds
+set OUT=C:\Users\eddyd\Documents\VS Code\iptv-recorder\Releases
 
 :: Clean previous build artifacts
 if exist build  rmdir /s /q build
