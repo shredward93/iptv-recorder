@@ -77,6 +77,7 @@ For Windows users, you can download the pre-packaged release directly from the R
 - [x] **Standalone Windows Executable:** Bundle the application into a single `.exe` using PyInstaller for easy distribution without needing Python installed.
 - [ ] **Backend Modularization:** Split the monolithic `iptv_recorder.py` into scalable core modules (`recorder.py`, `channels.py`, `web_server.py`, etc.).
 - [ ] **Frontend Modernization:** Potentially wrap the sleek Web UI inside a native desktop window using PyWebView, phasing out Tkinter entirely.
+- [ ] **Android TV Client:** Develop a companion Android TV player app with a rich channel guide and DVR interface, utilizing this PC application as the backend "brain" to handle the heavy lifting (stream capturing, FFmpeg processing, and scheduling).
 
 ## ⚠️ Disclaimer
 
