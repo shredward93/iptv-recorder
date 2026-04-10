@@ -51,6 +51,7 @@ else:
 
 FAVORITES_FILE    = os.path.join(_APP_DIR, "favorites.json")
 CREDENTIALS_FILE  = os.path.join(_APP_DIR, "credentials.json")
+SETTINGS_FILE     = os.path.join(_APP_DIR, "settings.json")
 
 
 def _load_saved_credentials():
@@ -351,11 +352,12 @@ function renderEpg(listings){
     const desc=l.description?d64(l.description):'';
     const isNow=l.start_timestamp<=now&&now<l.stop_timestamp;
     const t=fmt12(l.start_timestamp);
+    const d=Math.max(1, Math.round((l.stop_timestamp - l.start_timestamp) / 60));
     return `<div class="epg-row${isNow?' epg-now':''}">
       <div class="epg-hdr">
         ${isNow?'<span class="badge">NOW</span>':''}
         <span class="epg-time">${fmt12(l.start_timestamp)} – ${fmt12(l.stop_timestamp)}</span>
-        <button class="btn btn-gray btn-sm" onclick="setEpgTime('${esc(t)}')">Set</button>
+        <button class="btn btn-gray btn-sm" onclick="setEpgTime('${esc(t)}', ${d})">Set</button>
       </div>
       <div class="epg-title">${esc(title)}</div>
       ${desc?`<div class="epg-desc">${esc(desc.substring(0,120))}</div>`:''}
@@ -363,7 +365,7 @@ function renderEpg(listings){
   }).join('');
 }
 
-function setEpgTime(t){document.getElementById('m-time').value=t;openModal()}
+function setEpgTime(t, d){document.getElementById('m-time').value=t;if(d)document.getElementById('m-dur').value=d;openModal()}
 
 // ── Schedule modal ────────────────────────────────────────────────────────────
 function openModal(){
@@ -856,6 +858,7 @@ class IPTVRecorderApp(ctk.CTk):
         self.all_channel_names     = []
         self.recording_jobs        = []
         self.output_dir            = os.path.expanduser("~")
+        self._load_settings()
         self.m3u_text              = ""
         self._fetch_start          = datetime.datetime.now()
         self._channels_loaded      = False
@@ -1000,11 +1003,17 @@ class IPTVRecorderApp(ctk.CTk):
         folder_row.pack(fill="x", padx=15, pady=(0, 10))
         self.folder_label = ctk.CTkLabel(folder_row, text=self.output_dir, anchor="w", text_color="gray")
         self.folder_label.pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(folder_row, text="Open", width=60, fg_color="#575959", hover_color="#484949", command=self._open_output_folder).pack(side="right", padx=(6, 0))
         ctk.CTkButton(folder_row, text="Browse…", width=90, command=self._pick_folder).pack(side="right")
 
         # Action buttons
         btn_row = ctk.CTkFrame(panel, fg_color="transparent")
         btn_row.pack(fill="x", padx=15, pady=(4, 14))
+        self.record_now_btn = ctk.CTkButton(
+            btn_row, text="Record Now", command=self._record_now, state="disabled",
+            fg_color="#c0392b", hover_color="#e74c3c"
+        )
+        self.record_now_btn.pack(side="left", expand=True, fill="x", padx=(0, 6))
         self.schedule_btn = ctk.CTkButton(
             btn_row, text="Schedule Recording", command=self._schedule_recording, state="disabled"
         )
@@ -1049,6 +1058,22 @@ class IPTVRecorderApp(ctk.CTk):
     def _save_favorites(self):
         with open(FAVORITES_FILE, "w") as f:
             json.dump(self.favorites, f, indent=2)
+
+    def _load_settings(self):
+        try:
+            with open(SETTINGS_FILE, "r") as f:
+                data = json.load(f)
+            if "output_dir" in data and os.path.isdir(data["output_dir"]):
+                self.output_dir = data["output_dir"]
+        except Exception:
+            pass
+
+    def _save_settings(self):
+        try:
+            with open(SETTINGS_FILE, "w") as f:
+                json.dump({"output_dir": self.output_dir}, f, indent=2)
+        except Exception:
+            pass
 
     def _refresh_favorites_panel(self):
         for w in self.fav_scroll.winfo_children():
@@ -1276,6 +1301,7 @@ class IPTVRecorderApp(ctk.CTk):
         for w in self.backup_results_frame.winfo_children():
             w.destroy()
         self.backup_results_frame.pack_forget()
+        self.record_now_btn.configure(state="disabled")
         self.schedule_btn.configure(state="disabled")
         self.save_m3u_btn.configure(state="disabled")
         
@@ -1307,6 +1333,7 @@ class IPTVRecorderApp(ctk.CTk):
         self._channels_loaded = True
         self.search_entry.configure(state="normal", placeholder_text="Type to search channels…")
         self.backup_search_entry.configure(state="normal", placeholder_text="Search for backup channel…")
+        self.record_now_btn.configure(state="normal")
         self.schedule_btn.configure(state="normal")
         self.save_m3u_btn.configure(state="normal")
         msg = f"Ready — {count:,} channels loaded"
@@ -1449,6 +1476,7 @@ class IPTVRecorderApp(ctk.CTk):
             desc      = self._decode_epg(listing.get("description", ""))
             is_now    = start <= now < stop
             start_str = start.strftime("%I:%M %p")
+            duration_mins = max(1, int((stop - start).total_seconds() / 60))
             row = ctk.CTkFrame(self.epg_frame, fg_color="#444545" if is_now else "transparent")
             row.pack(fill="x", padx=6, pady=(4 if first else 1, 1))
             first = False
@@ -1462,7 +1490,7 @@ class IPTVRecorderApp(ctk.CTk):
             ctk.CTkButton(
                 hdr, text="Set Time", width=66, height=22,
                 fg_color="#575959", hover_color="#636666", font=("Arial", 10),
-                command=lambda s=start_str: self._set_epg_time(s)
+                command=lambda s=start_str, d=duration_mins: self._set_epg_time(s, d)
             ).pack(side="right")
             ctk.CTkLabel(row, text=title, anchor="w",
                          font=("Arial", 12, "bold" if is_now else "normal")).pack(fill="x", padx=8, pady=(0, 2))
@@ -1496,6 +1524,17 @@ class IPTVRecorderApp(ctk.CTk):
         if folder:
             self.output_dir = folder
             self.folder_label.configure(text=folder)
+            self._save_settings()
+
+    def _open_output_folder(self):
+        if not os.path.exists(self.output_dir):
+            os.makedirs(self.output_dir, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(self.output_dir)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", self.output_dir])
+        else:
+            subprocess.Popen(["xdg-open", self.output_dir])
 
     def _save_m3u(self):
         if not self.m3u_text:
@@ -1512,6 +1551,26 @@ class IPTVRecorderApp(ctk.CTk):
             self.global_status.configure(text="Playlist saved!", text_color="#2ecc71")
 
     # ── Scheduling ───────────────────────────────────────────────────────────
+
+    def _record_now(self):
+        if not self.selected_channel_id:
+            self._set_status("Error: Search and select a channel first.", "red"); return
+        try:
+            duration_mins = int(self.duration_input.get().strip())
+            if duration_mins <= 0: raise ValueError
+        except ValueError:
+            self._set_status("Error: Duration must be a positive number.", "red"); return
+        now = datetime.datetime.now()
+        job = RecordingJob(self.selected_channel_name, self.selected_channel_id,
+                           now, duration_mins, self.output_dir)
+        job.backup_channel_id   = self.backup_channel_id
+        job.backup_channel_name = self.backup_channel_name
+        self.recording_jobs.append(job)
+        self._add_recording_card(job)
+        backup_info = f"  Backup: '{self.backup_channel_name}'" if self.backup_channel_name else ""
+        self._log(f"Started recording '{job.channel_name}' for {duration_mins} min.{backup_info}")
+        self._set_status(f"Recording: {job.channel_name}", "#e74c3c")
+        threading.Thread(target=self._run_job, args=(job,), daemon=True).start()
 
     def _schedule_recording(self):
         if not self.selected_channel_id:
@@ -1844,9 +1903,12 @@ class IPTVRecorderApp(ctk.CTk):
         if len(self._log_entries) > 200:
             self._log_entries.pop(0)
 
-    def _set_epg_time(self, time_str):
+    def _set_epg_time(self, time_str, duration_mins=None):
         self.time_input.delete(0, "end")
         self.time_input.insert(0, time_str)
+        if duration_mins is not None:
+            self.duration_input.delete(0, "end")
+            self.duration_input.insert(0, str(duration_mins))
 
     def _set_status(self, message, color="gray"):
         self._status_text = message
