@@ -16,7 +16,8 @@ Built specifically to bypass fragile desktop players, this app uses `FFmpeg` to 
 
 ## 💻 Screenshots
 
-*(Add screenshots of your desktop UI and mobile web remote here)*
+![Desktop UI](Screenshots/Screenshot%202026-04-10%20134911.png)
+![Mobile Web Remote](Screenshots/Screenshot%202026-04-10%20135741.png)
 
 ## 📋 Prerequisites
 
