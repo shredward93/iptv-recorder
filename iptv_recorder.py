@@ -59,7 +59,7 @@ def _load_saved_credentials():
 
 
 ctk.set_appearance_mode("dark")
-ctk.set_default_color_theme("blue")
+ctk.set_default_color_theme(os.path.join(os.path.dirname(__file__), "ember.json"))
 
 
 # ── Startup dependency check ──────────────────────────────────────────────────
@@ -548,11 +548,11 @@ class SetupWizard(ctk.CTkToplevel):
         nav.pack(fill="x", padx=32, pady=(12, 28))
 
         self._back_btn = ctk.CTkButton(nav, text="← Back", width=90,
-                                       fg_color="gray35", hover_color="gray45",
+                                       fg_color="#575959", hover_color="#636666",
                                        command=self._prev)
         self._back_btn.pack(side="left")
         self._skip_btn = ctk.CTkButton(nav, text="Skip", width=72,
-                                       fg_color="gray20", hover_color="gray30",
+                                       fg_color="#333434", hover_color="#484949",
                                        text_color="gray55",
                                        command=self._skip)
         self._skip_btn.pack(side="left", padx=(8, 0))
@@ -589,7 +589,7 @@ class SetupWizard(ctk.CTkToplevel):
              "Free account at instatunnel.my — takes 30 seconds."),
         ]
         for title, desc in items:
-            card = ctk.CTkFrame(f, fg_color="gray17", corner_radius=8)
+            card = ctk.CTkFrame(f, fg_color="#2E2F2F", corner_radius=8)
             card.pack(fill="x", pady=4)
             ctk.CTkLabel(card, text=title, font=("Arial", 12, "bold"), anchor="w"
                          ).pack(fill="x", padx=14, pady=(10, 2))
@@ -632,8 +632,8 @@ class SetupWizard(ctk.CTkToplevel):
     def _build_tunnel(self):
         f = ctk.CTkFrame(self._content, fg_color="transparent")
 
-        info = ctk.CTkFrame(f, fg_color="gray17", corner_radius=8)
-        info.pack(fill="x", pady=(0, 14))
+        info = ctk.CTkFrame(f, fg_color="#2E2F2F", corner_radius=8)
+        info.pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(info,
                      text="InstaTunnel gives your app a public HTTPS URL so you can\n"
                           "browse channels, save favourites, and schedule recordings\n"
@@ -641,10 +641,20 @@ class SetupWizard(ctk.CTkToplevel):
                      text_color="gray55", font=("Arial", 11), justify="left", anchor="w"
                      ).pack(fill="x", padx=14, pady=10)
 
-        ctk.CTkButton(f, text="Create a free account at instatunnel.my →",
-                      fg_color="gray30", hover_color="gray40",
+        ctk.CTkButton(f, text="1.  Go to instatunnel.my and create a free account →",
+                      fg_color="#484949", hover_color="#575959",
                       command=lambda: webbrowser.open("https://instatunnel.my")
-                      ).pack(fill="x", pady=(0, 16))
+                      ).pack(fill="x", pady=(0, 6))
+
+        steps = ctk.CTkFrame(f, fg_color="#2E2F2F", corner_radius=8)
+        steps.pack(fill="x", pady=(0, 14))
+        ctk.CTkLabel(steps,
+                     text="2.  Log in and open the Dashboard\n"
+                          "3.  Copy your API Key from the dashboard\n"
+                          f"4.  If asked for a port, use {WEB_PORT}\n"
+                          "5.  Paste your API Key below and choose a subdomain",
+                     text_color="gray55", font=("Arial", 11), justify="left", anchor="w"
+                     ).pack(fill="x", padx=14, pady=10)
 
         ctk.CTkLabel(f, text="API Key", anchor="w").pack(fill="x")
         self._tunnel_key = ctk.CTkEntry(f, placeholder_text="it_…")
@@ -653,7 +663,7 @@ class SetupWizard(ctk.CTkToplevel):
 
         ctk.CTkLabel(f, text="Subdomain  (becomes https://<subdomain>.instatunnel.my)",
                      anchor="w").pack(fill="x")
-        self._tunnel_sub = ctk.CTkEntry(f, placeholder_text="my-iptv-remote")
+        self._tunnel_sub = ctk.CTkEntry(f, placeholder_text="e.g. johns-iptv")
         self._tunnel_sub.pack(fill="x", pady=(0, 6))
         self._tunnel_sub.insert(0, INSTATUNNEL_SUBDOMAIN)
 
@@ -735,8 +745,8 @@ class CredentialsDialog(ctk.CTkToplevel):
         super().__init__(parent)
         self._on_save = on_save
         self.title("Account Settings")
-        self.geometry("440x470")
-        self.resizable(False, False)
+        self.geometry("440x600")
+        self.resizable(False, True)
         self.grab_set()   # modal — blocks the main window
         self.lift()
         self.focus_force()
@@ -762,21 +772,31 @@ class CredentialsDialog(ctk.CTkToplevel):
         self._pass.pack(fill="x", pady=(0, 10))
         self._pass.insert(0, PASSWORD)
 
-        ctk.CTkFrame(self, height=1, fg_color="gray30").pack(fill="x", padx=28, pady=(8, 12))
+        ctk.CTkFrame(self, height=1, fg_color="#484949").pack(fill="x", padx=28, pady=(8, 12))
 
         ctk.CTkLabel(self, text="InstaTunnel  (Remote Access)",
-                     font=("Arial", 14, "bold"), anchor="w").pack(fill="x", padx=28, pady=(0, 10))
+                     font=("Arial", 14, "bold"), anchor="w").pack(fill="x", padx=28, pady=(0, 6))
 
         tunnel_form = ctk.CTkFrame(self, fg_color="transparent")
         tunnel_form.pack(fill="x", padx=28)
+
+        ctk.CTkButton(tunnel_form, text="instatunnel.my  — create a free account →",
+                      fg_color="#484949", hover_color="#575959", height=28,
+                      command=lambda: webbrowser.open("https://instatunnel.my")
+                      ).pack(fill="x", pady=(0, 6))
+        ctk.CTkLabel(tunnel_form,
+                     text=f"Log in → Dashboard → copy your API Key  (app uses port {WEB_PORT})",
+                     text_color="gray50", font=("Arial", 10), anchor="w"
+                     ).pack(fill="x", pady=(0, 10))
 
         ctk.CTkLabel(tunnel_form, text="API Key", anchor="w").pack(fill="x")
         self._tunnel_key = ctk.CTkEntry(tunnel_form, placeholder_text="it_…")
         self._tunnel_key.pack(fill="x", pady=(0, 10))
         self._tunnel_key.insert(0, INSTATUNNEL_API_KEY)
 
-        ctk.CTkLabel(tunnel_form, text="Subdomain", anchor="w").pack(fill="x")
-        self._tunnel_sub = ctk.CTkEntry(tunnel_form, placeholder_text="my-iptv-remote")
+        ctk.CTkLabel(tunnel_form, text="Subdomain  (becomes https://<subdomain>.instatunnel.my)",
+                     anchor="w").pack(fill="x")
+        self._tunnel_sub = ctk.CTkEntry(tunnel_form, placeholder_text="e.g. johns-iptv")
         self._tunnel_sub.pack(fill="x", pady=(0, 6))
         self._tunnel_sub.insert(0, INSTATUNNEL_SUBDOMAIN)
 
@@ -788,7 +808,7 @@ class CredentialsDialog(ctk.CTkToplevel):
         ctk.CTkButton(btns, text="Save & Reload Channels",
                       command=self._save).pack(side="left", expand=True, fill="x", padx=(0, 8))
         ctk.CTkButton(btns, text="Cancel",
-                      fg_color="gray40", hover_color="gray30",
+                      fg_color="#575959", hover_color="#484949",
                       command=self.destroy).pack(side="right")
 
     def _save(self):
@@ -869,7 +889,7 @@ class IPTVRecorderApp(ctk.CTk):
         ctk.CTkLabel(title_row, text="IPTV Stream Recorder",
                      font=("Arial", 22, "bold")).pack(side="left", expand=True)
         ctk.CTkButton(title_row, text="⚙", width=34, height=34,
-                      fg_color="gray30", hover_color="gray40",
+                      fg_color="#484949", hover_color="#575959",
                       command=self._open_settings).pack(side="right")
 
         panel = ctk.CTkFrame(s)
@@ -881,11 +901,11 @@ class IPTVRecorderApp(ctk.CTk):
         fav_header = ctk.CTkFrame(self.fav_section, fg_color="transparent")
         fav_header.pack(fill="x")
         ctk.CTkLabel(fav_header, text="Saved Channels", font=("Arial", 12, "bold"), anchor="w").pack(side="left")
-        self.fav_scroll = ctk.CTkScrollableFrame(self.fav_section, height=90, fg_color="gray17")
+        self.fav_scroll = ctk.CTkScrollableFrame(self.fav_section, height=90, fg_color="#2E2F2F")
         self.fav_scroll.pack(fill="x", pady=(4, 0))
         self._refresh_favorites_panel()
 
-        ctk.CTkFrame(panel, height=1, fg_color="gray30").pack(fill="x", padx=15, pady=(8, 8))
+        ctk.CTkFrame(panel, height=1, fg_color="#484949").pack(fill="x", padx=15, pady=(8, 8))
 
         # ── Channel search ──
         ctk.CTkLabel(panel, text="Search Channel", anchor="w").pack(fill="x", padx=15, pady=(0, 2))
@@ -894,7 +914,7 @@ class IPTVRecorderApp(ctk.CTk):
         self.search_entry.bind("<KeyRelease>", self._on_search_key)
 
         # Results + selected label reference points for pack ordering
-        self.results_frame = ctk.CTkScrollableFrame(panel, height=130, fg_color="gray17")
+        self.results_frame = ctk.CTkScrollableFrame(panel, height=130, fg_color="#2E2F2F")
         self._results_anchor = ctk.CTkFrame(panel, height=0, fg_color="transparent")
         self._results_anchor.pack(fill="x", padx=15)  # zero-height spacer to anchor before
 
@@ -906,23 +926,23 @@ class IPTVRecorderApp(ctk.CTk):
         self.selected_label.pack(side="left", fill="x", expand=True)
         self.save_btn = ctk.CTkButton(
             sel_row, text="Save", width=60,
-            fg_color="gray40", hover_color="gray30",
+            fg_color="#575959", hover_color="#484949",
             command=self._toggle_save_channel, state="disabled"
         )
         self.save_btn.pack(side="right", padx=(4, 0))
         self.preview_btn = ctk.CTkButton(
             sel_row, text="Preview", width=72,
-            fg_color="gray40", hover_color="gray30",
+            fg_color="#575959", hover_color="#484949",
             command=self._preview_stream, state="disabled"
         )
         self.preview_btn.pack(side="right", padx=(4, 0))
 
         # EPG panel (hidden until channel selected, scrollable)
-        self.epg_frame = ctk.CTkScrollableFrame(panel, fg_color="gray17", height=200)
+        self.epg_frame = ctk.CTkScrollableFrame(panel, fg_color="#2E2F2F", height=200)
 
         # ── Backup Channel (optional) ──────────────────────────────────────────
         self.backup_frame = ctk.CTkFrame(panel, fg_color="transparent")
-        ctk.CTkFrame(self.backup_frame, height=1, fg_color="gray30").pack(fill="x", pady=(4, 6))
+        ctk.CTkFrame(self.backup_frame, height=1, fg_color="#484949").pack(fill="x", pady=(4, 6))
         _bkp_hdr = ctk.CTkFrame(self.backup_frame, fg_color="transparent")
         _bkp_hdr.pack(fill="x", pady=(0, 2))
         ctk.CTkLabel(_bkp_hdr, text="Backup Channel",
@@ -933,7 +953,7 @@ class IPTVRecorderApp(ctk.CTk):
             self.backup_frame, placeholder_text="Search for backup channel…", state="disabled")
         self.backup_search_entry.pack(fill="x", pady=(0, 4))
         self.backup_search_entry.bind("<KeyRelease>", self._on_backup_search_key)
-        self.backup_results_frame = ctk.CTkScrollableFrame(self.backup_frame, height=100, fg_color="gray17")
+        self.backup_results_frame = ctk.CTkScrollableFrame(self.backup_frame, height=100, fg_color="#2E2F2F")
         self._backup_results_anchor = ctk.CTkFrame(self.backup_frame, height=0, fg_color="transparent")
         self._backup_results_anchor.pack(fill="x")
         _bkp_sel_row = ctk.CTkFrame(self.backup_frame, fg_color="transparent")
@@ -943,7 +963,7 @@ class IPTVRecorderApp(ctk.CTk):
         self.backup_sel_label.pack(side="left", fill="x", expand=True)
         self.backup_clear_btn = ctk.CTkButton(
             _bkp_sel_row, text="Clear", width=54,
-            fg_color="gray40", hover_color="gray30",
+            fg_color="#575959", hover_color="#484949",
             command=self._clear_backup_channel, state="disabled")
         self.backup_clear_btn.pack(side="right", padx=(4, 0))
         self.backup_frame.pack(fill="x", padx=15, pady=(0, 4))
@@ -981,7 +1001,7 @@ class IPTVRecorderApp(ctk.CTk):
         self.schedule_btn.pack(side="left", expand=True, fill="x", padx=(0, 6))
         self.save_m3u_btn = ctk.CTkButton(
             btn_row, text="Save M3U", width=90,
-            fg_color="gray40", hover_color="gray30",
+            fg_color="#575959", hover_color="#484949",
             command=self._save_m3u, state="disabled"
         )
         self.save_m3u_btn.pack(side="right")
@@ -1005,7 +1025,7 @@ class IPTVRecorderApp(ctk.CTk):
         self.log_box.pack(fill="x", padx=20, pady=(0, 20))
 
         # Bind mousewheel to main scroll container after widgets are realised
-        self.after(200, lambda: self._bind_scroll_tree(s))
+        self.after(200, self._install_window_scroll)
 
     # ── Favorites ─────────────────────────────────────────────────────────────
 
@@ -1032,12 +1052,12 @@ class IPTVRecorderApp(ctk.CTk):
             row.pack(fill="x", pady=2)
             ctk.CTkButton(
                 row, text=fav["name"], anchor="w",
-                fg_color="gray30", hover_color="gray40", height=28,
+                fg_color="#484949", hover_color="#575959", height=28,
                 command=lambda f=fav: self._select_channel(f["name"]),
             ).pack(side="left", fill="x", expand=True, padx=(0, 4))
             ctk.CTkButton(
                 row, text="✕", width=28, height=28,
-                fg_color="gray20", hover_color="#c0392b", text_color="gray",
+                fg_color="#333434", hover_color="#c0392b", text_color="gray",
                 command=lambda n=fav["name"]: self._remove_favorite(n),
             ).pack(side="right")
         self._bind_scroll_tree(self.fav_scroll)
@@ -1060,7 +1080,7 @@ class IPTVRecorderApp(ctk.CTk):
         self._save_favorites()
         self._refresh_favorites_panel()
         if self.selected_channel_name == name:
-            self.save_btn.configure(text="Save", fg_color="gray40")
+            self.save_btn.configure(text="Save", fg_color="#F89344")
         self._log(f"Removed from favorites: '{name}'")
 
     def _update_save_btn_state(self):
@@ -1069,7 +1089,7 @@ class IPTVRecorderApp(ctk.CTk):
         already = any(f["name"] == self.selected_channel_name for f in self.favorites)
         self.save_btn.configure(
             text="Saved" if already else "Save",
-            fg_color="#1a6b3a" if already else "gray40"
+            fg_color="#1a6b3a" if already else "#F89344"
         )
 
     # ── Web server ────────────────────────────────────────────────────────────
@@ -1308,7 +1328,7 @@ class IPTVRecorderApp(ctk.CTk):
         for name in matches:
             ctk.CTkButton(
                 self.results_frame, text=name, anchor="w",
-                fg_color="transparent", hover_color="gray30", height=28,
+                fg_color="transparent", hover_color="#484949", height=28,
                 command=lambda n=name: self._select_channel(n),
             ).pack(fill="x", pady=1, padx=2)
         self._bind_scroll_tree(self.results_frame)
@@ -1347,7 +1367,7 @@ class IPTVRecorderApp(ctk.CTk):
         for name in matches:
             ctk.CTkButton(
                 self.backup_results_frame, text=name, anchor="w",
-                fg_color="transparent", hover_color="gray30", height=28,
+                fg_color="transparent", hover_color="#484949", height=28,
                 command=lambda n=name: self._select_backup_channel(n),
             ).pack(fill="x", pady=1, padx=2)
         self._bind_scroll_tree(self.backup_results_frame)
@@ -1418,7 +1438,7 @@ class IPTVRecorderApp(ctk.CTk):
             desc      = self._decode_epg(listing.get("description", ""))
             is_now    = start <= now < stop
             start_str = start.strftime("%I:%M %p")
-            row = ctk.CTkFrame(self.epg_frame, fg_color="gray25" if is_now else "transparent")
+            row = ctk.CTkFrame(self.epg_frame, fg_color="#444545" if is_now else "transparent")
             row.pack(fill="x", padx=6, pady=(4 if first else 1, 1))
             first = False
             hdr = ctk.CTkFrame(row, fg_color="transparent")
@@ -1430,7 +1450,7 @@ class IPTVRecorderApp(ctk.CTk):
                          text_color="#aaaaaa", font=("Arial", 11)).pack(side="left")
             ctk.CTkButton(
                 hdr, text="Set Time", width=66, height=22,
-                fg_color="gray35", hover_color="gray45", font=("Arial", 10),
+                fg_color="#575959", hover_color="#636666", font=("Arial", 10),
                 command=lambda s=start_str: self._set_epg_time(s)
             ).pack(side="right")
             ctk.CTkLabel(row, text=title, anchor="w",
@@ -1799,44 +1819,60 @@ class IPTVRecorderApp(ctk.CTk):
         self._status_text = message
         self.global_status.configure(text=message, text_color=color)
 
-    def _bind_scroll_tree(self, scrollable_frame):
-        """Bind <MouseWheel> on every widget in a CTkScrollableFrame so scroll works on macOS."""
-        try:
-            canvas = scrollable_frame._parent_canvas
-        except AttributeError:
-            return
+    def _bind_scroll_tree(self, _scrollable_frame):
+        """No-op — scrolling handled by _install_window_scroll."""
+        pass
 
-        def scroll(event):
-            # Linux uses Button-4 (up) and Button-5 (down)
-            if getattr(event, 'num', 0) == 4:
-                canvas.yview_scroll(-1, "units")
-            elif getattr(event, 'num', 0) == 5:
-                canvas.yview_scroll(1, "units")
-            # Windows and macOS use MouseWheel with delta
-            elif getattr(event, 'delta', 0):
-                if event.delta > 0:
-                    canvas.yview_scroll(-1, "units")
-                elif event.delta < 0:
-                    canvas.yview_scroll(1, "units")
-            return "break"
+    def _install_window_scroll(self):
+        """Bind MouseWheel on the root window. Walk up from the widget under
+        the cursor to find the nearest CTkScrollableFrame canvas and scroll it."""
 
-        def bind_recursive(widget):
-            w_class = widget.winfo_class()
-            # Avoid interfering with widgets that have their own scroll capabilities
-            if w_class in ("Text", "Scrollbar", "TScrollbar"):
+        def _find_scrollable_canvas(widget):
+            """Walk up the widget tree until we find a CTkScrollableFrame's canvas."""
+            while widget is not None:
+                try:
+                    if hasattr(widget, '_parent_canvas') and hasattr(widget, 'check_if_master_is_canvas'):
+                        return widget._parent_canvas
+                except Exception:
+                    pass
+                try:
+                    parent = widget.master
+                except Exception:
+                    break
+                if parent == widget:
+                    break
+                widget = parent
+            return None
+
+        def _on_mousewheel(event):
+            # Find the widget directly under the cursor
+            try:
+                w = event.widget.winfo_containing(event.x_root, event.y_root)
+            except Exception:
                 return
-            # Prevent binding to other nested canvases (fixes double-scrolling)
-            if w_class == "Canvas" and widget != canvas:
+            if w is None:
                 return
 
-            widget.bind("<MouseWheel>", scroll, add="+")
-            widget.bind("<Button-4>", scroll, add="+")
-            widget.bind("<Button-5>", scroll, add="+")
+            canvas = _find_scrollable_canvas(w)
+            if canvas is None:
+                return
 
-            for child in widget.winfo_children():
-                bind_recursive(child)
+            # Already fully visible — nothing to scroll
+            if canvas.yview() == (0.0, 1.0):
+                return
 
-        bind_recursive(scrollable_frame)
+            if sys.platform == "darwin":
+                canvas.yview_scroll(-event.delta, "units")
+            elif sys.platform.startswith("win"):
+                canvas.yview_scroll(-int(event.delta / 120), "units")
+            else:
+                # Linux Button-4/5 handled separately
+                canvas.yview_scroll(-event.delta, "units")
+
+        self.bind_all("<MouseWheel>", _on_mousewheel)
+        # Linux
+        self.bind_all("<Button-4>", lambda e: _on_mousewheel(type('E', (), {'widget': e.widget, 'x_root': e.x_root, 'y_root': e.y_root, 'delta': 1})))
+        self.bind_all("<Button-5>", lambda e: _on_mousewheel(type('E', (), {'widget': e.widget, 'x_root': e.x_root, 'y_root': e.y_root, 'delta': -1})))
 
 
 if __name__ == "__main__":
