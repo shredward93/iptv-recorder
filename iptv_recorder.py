@@ -294,15 +294,15 @@ function refreshFavs(){
     if(!favs.length){el.innerHTML='<div class="empty">No saved channels yet</div>';return}
     el.innerHTML=favs.map(f=>`
       <div class="fav-row">
-        <span class="fav-name">${esc(f.name)}</span>
-        <button class="btn btn-blue btn-sm" onclick="schedFav('${esc(f.id)}','${esc(f.name)}')">Schedule</button>
+        <span class="fav-name" onclick="selectFav('${esc(f.id)}','${esc(f.name)}')">${esc(f.name)}</span>
+        <button class="btn btn-blue btn-sm" onclick="selectFav('${esc(f.id)}','${esc(f.name)}')">Select</button>
         <button class="btn btn-gray btn-sm" onclick="removeFav('${esc(f.name)}')">✕</button>
       </div>`).join('');
     updateFavBtn();
   }).catch(()=>{});
 }
 
-function schedFav(id,name){selId=id;selName=name;openModal(false)}
+function selectFav(id,name){document.getElementById('search-input').value='';selectChannel(id,name);window.scrollTo({top:0,behavior:'smooth'});}
 
 function updateFavBtn(){
   if(!selId)return;
@@ -902,8 +902,20 @@ class IPTVRecorderApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title(f"ELITE IPTV Recorder  v{APP_VERSION}")
-        self.geometry("600x940")
-        self.minsize(540, 780)
+        self.geometry("1050x760")
+        self.minsize(950, 700)
+
+        if sys.platform == "win32":
+            import ctypes
+            try:
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"elite.iptv.recorder.{APP_VERSION}")
+                icon_path = os.path.join(_BUNDLE_DIR, "icon.ico")
+                if os.path.exists(icon_path):
+                    self.iconbitmap(icon_path)
+                elif getattr(sys, "frozen", False):
+                    self.iconbitmap(sys.executable)  # Automatically pull the .exe icon
+            except Exception:
+                pass
 
         self.channel_map           = {}
         self.all_channel_names     = []
@@ -928,6 +940,7 @@ class IPTVRecorderApp(ctk.CTk):
         self._tunnel_lines         = []     # every raw line from tunnel, drained by _tick for logging
         self.backup_channel_name   = None
         self.backup_channel_id     = None
+        self.current_remote_url    = None
 
         self._load_favorites()
         self._build_ui()
@@ -943,21 +956,29 @@ class IPTVRecorderApp(ctk.CTk):
     # ── UI ────────────────────────────────────────────────────────────────────
 
     def _build_ui(self):
-        # Outer scrollable container — EPG expansion will never push UI off screen
-        s = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        s.pack(fill="both", expand=True)
-        self._main_scroll = s
+        # Base container (replaces outer scrollable frame)
+        main_container = ctk.CTkFrame(self, fg_color="transparent")
+        main_container.pack(fill="both", expand=True, padx=20, pady=20)
+        
+        # Left Pane (Configuration)
+        left_pane = ctk.CTkFrame(main_container, fg_color="transparent")
+        left_pane.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        
+        # Right Pane (Monitoring)
+        right_pane = ctk.CTkFrame(main_container, fg_color="transparent", width=400)
+        right_pane.pack_propagate(False)
+        right_pane.pack(side="right", fill="y", expand=False, padx=(10, 0))
 
-        title_row = ctk.CTkFrame(s, fg_color="transparent")
-        title_row.pack(fill="x", padx=20, pady=(20, 12))
+        title_row = ctk.CTkFrame(left_pane, fg_color="transparent")
+        title_row.pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(title_row, text="ELITE IPTV Recorder",
-                     font=("Arial", 22, "bold")).pack(side="left", expand=True)
-        ctk.CTkButton(title_row, text="⚙", width=34, height=34,
+                     font=("Arial", 22, "bold")).pack(side="left")
+        ctk.CTkButton(title_row, text="⚙ Settings", width=100, height=34,
                       fg_color="#484949", hover_color="#575959",
                       command=self._open_settings).pack(side="right")
 
-        panel = ctk.CTkFrame(s)
-        panel.pack(fill="x", padx=20, pady=(0, 8))
+        panel = ctk.CTkFrame(left_pane)
+        panel.pack(fill="both", expand=True)
 
         # ── Saved Channels / Favorites ──
         self.fav_section = ctk.CTkFrame(panel, fg_color="transparent")
@@ -965,7 +986,7 @@ class IPTVRecorderApp(ctk.CTk):
         fav_header = ctk.CTkFrame(self.fav_section, fg_color="transparent")
         fav_header.pack(fill="x")
         ctk.CTkLabel(fav_header, text="Saved Channels", font=("Arial", 12, "bold"), anchor="w").pack(side="left")
-        self.fav_scroll = ctk.CTkScrollableFrame(self.fav_section, height=90, fg_color="#2E2F2F")
+        self.fav_scroll = ctk.CTkScrollableFrame(self.fav_section, height=75, fg_color="#2E2F2F")
         self.fav_scroll.pack(fill="x", pady=(4, 0))
         self._refresh_favorites_panel()
 
@@ -977,10 +998,9 @@ class IPTVRecorderApp(ctk.CTk):
         self.search_entry.pack(fill="x", padx=15, pady=(0, 4))
         self.search_entry.bind("<KeyRelease>", self._on_search_key)
 
-        # Results + selected label reference points for pack ordering
         self.results_frame = ctk.CTkScrollableFrame(panel, height=130, fg_color="#2E2F2F")
         self._results_anchor = ctk.CTkFrame(panel, height=0, fg_color="transparent")
-        self._results_anchor.pack(fill="x", padx=15)  # zero-height spacer to anchor before
+        self._results_anchor.pack(fill="x", padx=15)
 
         # Selected row
         sel_row = ctk.CTkFrame(panel, fg_color="transparent")
@@ -1001,8 +1021,8 @@ class IPTVRecorderApp(ctk.CTk):
         )
         self.preview_btn.pack(side="right", padx=(4, 0))
 
-        # EPG panel (hidden until channel selected, scrollable)
-        self.epg_frame = ctk.CTkScrollableFrame(panel, fg_color="#2E2F2F", height=200)
+        # EPG panel
+        self.epg_frame = ctk.CTkScrollableFrame(panel, fg_color="#2E2F2F", height=160)
 
         # ── Backup Channel (optional) ──────────────────────────────────────────
         self.backup_frame = ctk.CTkFrame(panel, fg_color="transparent")
@@ -1032,7 +1052,7 @@ class IPTVRecorderApp(ctk.CTk):
         self.backup_clear_btn.pack(side="right", padx=(4, 0))
         self.backup_frame.pack(fill="x", padx=15, pady=(0, 4))
 
-        self.td_frame = ctk.CTkFrame(panel, fg_color="transparent")  # saved ref for pack ordering
+        self.td_frame = ctk.CTkFrame(panel, fg_color="transparent")
 
         # Time + Duration
         self.td_frame.pack(fill="x", padx=15, pady=(4, 10))
@@ -1076,25 +1096,39 @@ class IPTVRecorderApp(ctk.CTk):
         )
         self.save_m3u_btn.pack(side="right")
 
-        # Status + remote URL
-        self.global_status = ctk.CTkLabel(s, text="Fetching channel list…", text_color="gray")
-        self.global_status.pack(pady=(0, 2))
-        self.remote_label = ctk.CTkLabel(s, text="Remote: starting…", text_color="gray40", font=("Arial", 10))
-        self.remote_label.pack(pady=(0, 6))
+        # ── Right Pane Monitoring Items ──
+        status_panel = ctk.CTkFrame(right_pane)
+        status_panel.pack(fill="x", pady=(0, 12))
+        self.global_status = ctk.CTkLabel(status_panel, text="Fetching channel list…", text_color="gray")
+        self.global_status.pack(pady=(8, 2))
+        self.remote_label = ctk.CTkLabel(status_panel, text="Remote: starting…", text_color="gray40", font=("Arial", 10))
+        self.remote_label.pack(pady=(0, 8))
+        
+        remote_frame = ctk.CTkFrame(status_panel, fg_color="transparent")
+        remote_frame.pack(pady=(0, 8))
+        self.remote_label = ctk.CTkLabel(remote_frame, text="Remote: starting…", text_color="gray40", font=("Arial", 10), cursor="hand2")
+        self.remote_label.pack(side="left")
+        self.remote_label.bind("<Button-1>", lambda e: webbrowser.open(self.current_remote_url) if self.current_remote_url else None)
+        self.remote_copy_btn = ctk.CTkButton(
+            remote_frame, text="Copy", width=40, height=20, font=("Arial", 10),
+            fg_color="#575959", hover_color="#484949",
+            command=self._copy_remote_url, state="disabled"
+        )
+        self.remote_copy_btn.pack(side="left", padx=(8, 0))
 
         # Active Recordings
-        ctk.CTkLabel(s, text="Active Recordings", font=("Arial", 14, "bold"), anchor="w").pack(fill="x", padx=20, pady=(4, 2))
-        self.recordings_frame = ctk.CTkScrollableFrame(s, height=160)
-        self.recordings_frame.pack(fill="x", padx=20, pady=(0, 8))
+        ctk.CTkLabel(right_pane, text="Active Recordings", font=("Arial", 14, "bold"), anchor="w").pack(fill="x", pady=(0, 2))
+        self.recordings_frame = ctk.CTkScrollableFrame(right_pane)
+        self.recordings_frame.pack(fill="both", expand=True, pady=(0, 12))
         self.no_recordings_label = ctk.CTkLabel(self.recordings_frame, text="No recordings scheduled.", text_color="gray")
         self.no_recordings_label.pack(pady=10)
 
         # Recording Log
-        ctk.CTkLabel(s, text="Recording Log", font=("Arial", 14, "bold"), anchor="w").pack(fill="x", padx=20, pady=(4, 2))
-        self.log_box = ctk.CTkTextbox(s, height=110, state="disabled")
-        self.log_box.pack(fill="x", padx=20, pady=(0, 20))
+        ctk.CTkLabel(right_pane, text="Recording Log", font=("Arial", 14, "bold"), anchor="w").pack(fill="x", pady=(0, 2))
+        self.log_box = ctk.CTkTextbox(right_pane, height=200, state="disabled")
+        self.log_box.pack(fill="x", pady=(0, 0))
 
-        # Bind mousewheel to main scroll container after widgets are realised
+        # Bind mousewheel
         self.after(200, self._install_window_scroll)
 
     # ── Favorites ─────────────────────────────────────────────────────────────
@@ -1195,6 +1229,9 @@ class IPTVRecorderApp(ctk.CTk):
                 ip = "localhost"
             url = f"http://{ip}:{WEB_PORT}"
             self.remote_label.configure(text=f"Remote: {url}", text_color="gray")
+            self.current_remote_url = url
+            self.remote_label.configure(text=f"Remote: {url}", text_color="#3498db")
+            self.remote_copy_btn.configure(state="normal")
             self._log(f"Remote control active: {url}")
             self._start_instatunnel()
         except OSError:
@@ -1727,6 +1764,7 @@ class IPTVRecorderApp(ctk.CTk):
         tunnel_url = self._tunnel_url
         if tunnel_url is not None:
             self._tunnel_url = None
+            self.current_remote_url = tunnel_url
             self.remote_label.configure(text=f"Remote (public): {tunnel_url}", text_color="#3498db")
             self._log(f"[Tunnel] URL active: {tunnel_url}")
         tunnel_log = self._tunnel_log
@@ -1987,6 +2025,15 @@ class IPTVRecorderApp(ctk.CTk):
     def _set_status(self, message, color="gray"):
         self._status_text = message
         self.global_status.configure(text=message, text_color=color)
+
+    def _copy_remote_url(self):
+        if self.current_remote_url:
+            self.clipboard_clear()
+            self.clipboard_append(self.current_remote_url)
+            self.update()
+            self._log("Remote URL copied to clipboard.")
+            self.remote_copy_btn.configure(text="Copied!", fg_color="#1a6b3a")
+            self.after(2000, lambda: self.remote_copy_btn.configure(text="Copy", fg_color="#575959"))
 
     def _bind_scroll_tree(self, _scrollable_frame):
         """No-op — scrolling handled by _install_window_scroll."""
