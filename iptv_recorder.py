@@ -986,8 +986,11 @@ class IPTVRecorderApp(ctk.CTk):
         fav_header = ctk.CTkFrame(self.fav_section, fg_color="transparent")
         fav_header.pack(fill="x")
         ctk.CTkLabel(fav_header, text="Saved Channels", font=("Arial", 12, "bold"), anchor="w").pack(side="left")
-        self.fav_scroll = ctk.CTkScrollableFrame(self.fav_section, height=75, fg_color="#2E2F2F")
-        self.fav_scroll.pack(fill="x", pady=(4, 0))
+        _fav_wrapper = ctk.CTkFrame(self.fav_section, height=55, fg_color="transparent")
+        _fav_wrapper.pack(fill="x", pady=(4, 0))
+        _fav_wrapper.pack_propagate(False)
+        self.fav_scroll = ctk.CTkScrollableFrame(_fav_wrapper, fg_color="#2E2F2F")
+        self.fav_scroll.pack(fill="both", expand=True)
         self._refresh_favorites_panel()
 
         ctk.CTkFrame(panel, height=1, fg_color="#484949").pack(fill="x", padx=15, pady=(8, 8))
@@ -1021,26 +1024,46 @@ class IPTVRecorderApp(ctk.CTk):
         )
         self.preview_btn.pack(side="right", padx=(4, 0))
 
-        # EPG panel
-        self.epg_frame = ctk.CTkScrollableFrame(panel, fg_color="#2E2F2F", height=160)
+        # EPG panel — collapsible, hidden by default
+        _epg_hdr = ctk.CTkFrame(panel, fg_color="transparent")
+        _epg_hdr.pack(fill="x", padx=15, pady=(0, 2))
+        self._epg_toggle_btn = ctk.CTkButton(
+            _epg_hdr, text="▶  Program Guide", font=("Arial", 11, "bold"),
+            fg_color="transparent", hover_color="#3a3b3b", anchor="w",
+            command=self._toggle_epg_section)
+        self._epg_toggle_btn.pack(side="left", fill="x", expand=True)
+        self._epg_expanded = False
 
-        # ── Backup Channel (optional) ──────────────────────────────────────────
+        _epg_wrapper = ctk.CTkFrame(panel, height=150, fg_color="transparent")
+        _epg_wrapper.pack_propagate(False)
+        self.epg_frame = ctk.CTkScrollableFrame(_epg_wrapper, fg_color="#2E2F2F")
+        self.epg_frame.pack(fill="both", expand=True)
+        self._epg_wrapper = _epg_wrapper  # keep ref for show/hide
+
+        # ── Backup Channel (optional, collapsible) ────────────────────────────
         self.backup_frame = ctk.CTkFrame(panel, fg_color="transparent")
         ctk.CTkFrame(self.backup_frame, height=1, fg_color="#484949").pack(fill="x", pady=(4, 6))
         _bkp_hdr = ctk.CTkFrame(self.backup_frame, fg_color="transparent")
         _bkp_hdr.pack(fill="x", pady=(0, 2))
-        ctk.CTkLabel(_bkp_hdr, text="Backup Channel",
-                     font=("Arial", 11, "bold"), anchor="w").pack(side="left")
-        ctk.CTkLabel(_bkp_hdr, text=" — switches if primary down >2 min",
-                     text_color="gray40", font=("Arial", 10), anchor="w").pack(side="left")
+        self._backup_toggle_btn = ctk.CTkButton(
+            _bkp_hdr, text="▶  Backup Channel", font=("Arial", 11, "bold"),
+            fg_color="transparent", hover_color="#3a3b3b", anchor="w",
+            command=self._toggle_backup_section)
+        self._backup_toggle_btn.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(_bkp_hdr, text="optional", text_color="gray40",
+                     font=("Arial", 10), anchor="e").pack(side="right")
+
+        # Collapsible body — hidden by default
+        self._backup_body = ctk.CTkFrame(self.backup_frame, fg_color="transparent")
+        self._backup_expanded = False
         self.backup_search_entry = ctk.CTkEntry(
-            self.backup_frame, placeholder_text="Search for backup channel…", state="disabled")
+            self._backup_body, placeholder_text="Search for backup channel…", state="disabled")
         self.backup_search_entry.pack(fill="x", pady=(0, 4))
         self.backup_search_entry.bind("<KeyRelease>", self._on_backup_search_key)
-        self.backup_results_frame = ctk.CTkScrollableFrame(self.backup_frame, height=100, fg_color="#2E2F2F")
-        self._backup_results_anchor = ctk.CTkFrame(self.backup_frame, height=0, fg_color="transparent")
+        self.backup_results_frame = ctk.CTkScrollableFrame(self._backup_body, height=100, fg_color="#2E2F2F")
+        self._backup_results_anchor = ctk.CTkFrame(self._backup_body, height=0, fg_color="transparent")
         self._backup_results_anchor.pack(fill="x")
-        _bkp_sel_row = ctk.CTkFrame(self.backup_frame, fg_color="transparent")
+        _bkp_sel_row = ctk.CTkFrame(self._backup_body, fg_color="transparent")
         _bkp_sel_row.pack(fill="x", pady=(0, 4))
         self.backup_sel_label = ctk.CTkLabel(
             _bkp_sel_row, text="No backup selected", text_color="gray40", anchor="w")
@@ -1307,16 +1330,25 @@ class IPTVRecorderApp(ctk.CTk):
         now = datetime.datetime.now()
         recordings = []
         for i, job in enumerate(self.recording_jobs):
-            if job.status not in ("waiting", "recording"):
-                continue
-            if job.status == "recording" and job.actual_start:
+            if job.status == "complete":
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": "Recording finished.", "stoppable": False})
+            elif job.status == "error":
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": "Error encountered.", "stoppable": False})
+            elif job.status == "stopped":
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": "Stopped by user.", "stoppable": False})
+            elif job.status == "waiting":
+                secs = max(0, int((job.start_time - now).total_seconds()))
+                txt = f"Starts in {str(datetime.timedelta(seconds=secs))}"
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": txt, "stoppable": True})
+            elif job.status == "recording" and job.actual_start:
                 elapsed   = int((now - job.actual_start).total_seconds())
                 remaining = max(0, job.duration_mins * 60 - elapsed)
                 txt = f"RECORDING  •  {str(datetime.timedelta(seconds=elapsed))} elapsed  •  {str(datetime.timedelta(seconds=remaining))} remaining"
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": txt, "stoppable": True})
             else:
                 secs = max(0, int((job.start_time - now).total_seconds()))
                 txt = f"Starts in {str(datetime.timedelta(seconds=secs))}"
-            recordings.append({"name": job.channel_name, "status": job.status, "status_text": txt, "stoppable": True})
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": txt, "stoppable": True})
         return {
             "status": self._status_text,
             "backup_name": self.backup_channel_name,
@@ -1531,6 +1563,15 @@ class IPTVRecorderApp(ctk.CTk):
             w.destroy()
         self.backup_results_frame.pack_forget()
 
+    def _toggle_backup_section(self):
+        self._backup_expanded = not self._backup_expanded
+        if self._backup_expanded:
+            self._backup_body.pack(fill="x")
+            self._backup_toggle_btn.configure(text="▼  Backup Channel")
+        else:
+            self._backup_body.pack_forget()
+            self._backup_toggle_btn.configure(text="▶  Backup Channel")
+
     def _clear_backup_channel(self):
         self.backup_channel_name = None
         self.backup_channel_id   = None
@@ -1542,6 +1583,19 @@ class IPTVRecorderApp(ctk.CTk):
         self.backup_results_frame.pack_forget()
 
     # ── EPG ───────────────────────────────────────────────────────────────────
+
+    def _toggle_epg_section(self):
+        self._epg_expanded = not self._epg_expanded
+        if self._epg_expanded:
+            self._epg_wrapper.pack(fill="x", padx=15, pady=(0, 6))
+            self._epg_toggle_btn.configure(text="▼  Program Guide")
+        else:
+            self._epg_wrapper.pack_forget()
+            # Restore ✓ if there's guide data loaded
+            has_data = bool(self.epg_frame.winfo_children())
+            self._epg_toggle_btn.configure(
+                text="▶  Program Guide  ✓" if has_data else "▶  Program Guide"
+            )
 
     def _fetch_epg(self, channel_id):
         url = (
@@ -1564,7 +1618,6 @@ class IPTVRecorderApp(ctk.CTk):
         for w in self.epg_frame.winfo_children():
             w.destroy()
         ctk.CTkLabel(self.epg_frame, text="Fetching program guide…", text_color="gray").pack(pady=8, padx=10)
-        self.epg_frame.pack(fill="x", padx=15, pady=(0, 6), before=self.backup_frame)
 
     def _show_epg(self, channel_id, listings):
         if channel_id != self._epg_channel_id:
@@ -1573,8 +1626,9 @@ class IPTVRecorderApp(ctk.CTk):
             w.destroy()
         if not listings:
             ctk.CTkLabel(self.epg_frame, text="No guide data available.", text_color="gray").pack(pady=8, padx=10)
-            self.epg_frame.pack(fill="x", padx=15, pady=(0, 6), before=self.backup_frame)
+            self._epg_toggle_btn.configure(text="▶  Program Guide")
             return
+        self._epg_toggle_btn.configure(text="▶  Program Guide  ✓")
         now = datetime.datetime.now()
         first = True
         for listing in listings:
@@ -1610,7 +1664,6 @@ class IPTVRecorderApp(ctk.CTk):
                              anchor="w", text_color="gray", wraplength=440,
                              font=("Arial", 10)).pack(fill="x", padx=8, pady=(0, 4))
         self._bind_scroll_tree(self.epg_frame)
-        self.epg_frame.pack(fill="x", padx=15, pady=(0, 6), before=self.backup_frame)
 
     # ── Stream Preview ────────────────────────────────────────────────────────
 
@@ -1786,6 +1839,8 @@ class IPTVRecorderApp(ctk.CTk):
                 job.finish_msg = None
                 self._finalize_card(job, msg, color)
                 self._log(f"{msg} '{job.channel_name}'")
+                if self._status_text == f"Recording: {job.channel_name}":
+                    self._set_status(f"Recording finished: {job.channel_name}", "#2ecc71")
                 continue
             if job.status == "waiting":
                 secs = max(0, int((job.start_time - now).total_seconds()))
@@ -1830,7 +1885,7 @@ class IPTVRecorderApp(ctk.CTk):
                 break  # close enough to the end — done
 
             stream_url = f"{SERVER_URL.rstrip('/')}/live/{USERNAME}/{PASSWORD}/{active_id}.ts"
-            out = f"{base_path}.mp4" if segment == 0 else f"{base_path}_part{segment}.mp4"
+            out = f"{base_path}.ts" if segment == 0 else f"{base_path}_part{segment}.ts"
             job.output_file = out
 
             cmd = [
@@ -1917,14 +1972,14 @@ class IPTVRecorderApp(ctk.CTk):
             # ── Merge parts if FFmpeg restarted during the recording ──────────────
             if segment > 0:
                 parts = (
-                    [f"{base_path}.mp4"] +
-                    [f"{base_path}_part{i}.mp4" for i in range(1, segment + 1)]
+                    [f"{base_path}.ts"] +
+                    [f"{base_path}_part{i}.ts" for i in range(1, segment + 1)]
                 )
                 parts = [p for p in parts if os.path.exists(p) and os.path.getsize(p) > 0]
 
                 if len(parts) > 1:
                     concat_txt = base_path + "_concat.txt"
-                    merged_tmp = base_path + "_merged.mp4"
+                    merged_tmp = base_path + "_merged.ts"
                     merged_ok  = False
                     try:
                         with open(concat_txt, "w") as f:
@@ -1944,7 +1999,7 @@ class IPTVRecorderApp(ctk.CTk):
                                        stderr=subprocess.DEVNULL,
                                        **_SUBPROCESS_FLAGS)
                         if os.path.exists(merged_tmp) and os.path.getsize(merged_tmp) > 0:
-                            final = f"{base_path}.mp4"
+                            final = f"{base_path}.ts"
                             os.replace(merged_tmp, final)
                             for p in parts[1:]:   # delete _part files; parts[0] was overwritten
                                 try: os.remove(p)
@@ -1961,16 +2016,16 @@ class IPTVRecorderApp(ctk.CTk):
 
                     if merged_ok:
                         n = len(parts)
-                        job.finish_msg = (f"Recording complete ({n} parts merged).", "#2ecc71")
+                        job.finish_msg = (f"Recording finished ({n} parts merged).", "#2ecc71")
                     else:
                         job.finish_msg = (
-                            f"Complete — {len(parts)} parts (merge failed, kept separately).",
+                            f"Recording finished — {len(parts)} parts (merge failed, kept separately).",
                             "#e67e22",
                         )
                 else:
-                    job.finish_msg = ("Recording complete.", "#2ecc71")
+                    job.finish_msg = ("Recording finished.", "#2ecc71")
             else:
-                job.finish_msg = ("Recording complete.", "#2ecc71")
+                job.finish_msg = ("Recording finished.", "#2ecc71")
 
             job.status = "complete"
 
@@ -1982,6 +2037,8 @@ class IPTVRecorderApp(ctk.CTk):
             job.process.terminate()
         self._finalize_card(job, "Stopped by user.", "#e67e22")
         self._log(f"User stopped: '{job.channel_name}'")
+        if self._status_text == f"Recording: {job.channel_name}":
+            self._set_status(f"Stopped: {job.channel_name}", "#e67e22")
 
     def _finalize_card(self, job, message, color):
         if job.status_label: job.status_label.configure(text=message, text_color=color)
