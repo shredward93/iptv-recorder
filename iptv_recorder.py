@@ -18,10 +18,18 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
+APP_VERSION = "1.0.0"
+
+# On Windows, prevent FFmpeg / npx from flashing a console window.
+_SUBPROCESS_FLAGS = {}
+if sys.platform == "win32":
+    _SUBPROCESS_FLAGS["creationflags"] = subprocess.CREATE_NO_WINDOW
+
 # --- XSTREAM CREDENTIALS ---
-SERVER_URL = "https://dragtvplus.lol"
-USERNAME   = "dorfyboi"
-PASSWORD   = "r2TjEvxpbM"
+# Leave these blank — configure via the ⚙ Settings dialog (saved to credentials.json)
+SERVER_URL = ""
+USERNAME   = ""
+PASSWORD   = ""
 # ---------------------------
 
 # --- INSTATUNNEL ---
@@ -35,9 +43,11 @@ WEB_PORT = 8080
 # extraction dir that changes every run.  Use the directory of the real executable
 # instead so favorites.json persists next to the .exe.
 if getattr(sys, "frozen", False):
-    _APP_DIR = os.path.dirname(sys.executable)
+    _APP_DIR    = os.path.dirname(sys.executable)
+    _BUNDLE_DIR = sys._MEIPASS          # bundled assets (theme, etc.) live here
 else:
-    _APP_DIR = os.path.dirname(os.path.abspath(__file__))
+    _APP_DIR    = os.path.dirname(os.path.abspath(__file__))
+    _BUNDLE_DIR = _APP_DIR
 
 FAVORITES_FILE    = os.path.join(_APP_DIR, "favorites.json")
 CREDENTIALS_FILE  = os.path.join(_APP_DIR, "credentials.json")
@@ -59,7 +69,7 @@ def _load_saved_credentials():
 
 
 ctk.set_appearance_mode("dark")
-ctk.set_default_color_theme(os.path.join(os.path.dirname(__file__), "ember.json"))
+ctk.set_default_color_theme(os.path.join(_BUNDLE_DIR, "ember.json"))
 
 
 # ── Startup dependency check ──────────────────────────────────────────────────
@@ -838,7 +848,7 @@ class CredentialsDialog(ctk.CTkToplevel):
 class IPTVRecorderApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("IPTV Stream Recorder")
+        self.title(f"ELITE IPTV Recorder  v{APP_VERSION}")
         self.geometry("600x940")
         self.minsize(540, 780)
 
@@ -886,7 +896,7 @@ class IPTVRecorderApp(ctk.CTk):
 
         title_row = ctk.CTkFrame(s, fg_color="transparent")
         title_row.pack(fill="x", padx=20, pady=(20, 12))
-        ctk.CTkLabel(title_row, text="IPTV Stream Recorder",
+        ctk.CTkLabel(title_row, text="ELITE IPTV Recorder",
                      font=("Arial", 22, "bold")).pack(side="left", expand=True)
         ctk.CTkButton(title_row, text="⚙", width=34, height=34,
                       fg_color="#484949", hover_color="#575959",
@@ -1143,7 +1153,8 @@ class IPTVRecorderApp(ctk.CTk):
                 kill_cmd += ["--api-key", INSTATUNNEL_API_KEY]
             try:
                 subprocess.run(kill_cmd, env=env, timeout=10,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               **_SUBPROCESS_FLAGS)
             except Exception:
                 pass  # kill is best-effort; proceed regardless
             time.sleep(1)
@@ -1155,7 +1166,7 @@ class IPTVRecorderApp(ctk.CTk):
                 self.tunnel_process = subprocess.Popen(
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     text=True, encoding="utf-8", errors="replace", bufsize=1,
-                    env=env
+                    env=env, **_SUBPROCESS_FLAGS,
                 )
                 stdout = self.tunnel_process.stdout
                 if stdout is None:
@@ -1471,7 +1482,8 @@ class IPTVRecorderApp(ctk.CTk):
         try:
             subprocess.Popen(
                 ["ffplay", "-window_title", f"Preview: {self.selected_channel_name}", stream_url],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                **_SUBPROCESS_FLAGS,
             )
             self._log(f"Preview launched: '{self.selected_channel_name}'")
         except FileNotFoundError:
@@ -1646,7 +1658,7 @@ class IPTVRecorderApp(ctk.CTk):
             if remaining <= 3:
                 break  # close enough to the end — done
 
-            stream_url = f"{SERVER_URL}/live/{USERNAME}/{PASSWORD}/{active_id}.ts"
+            stream_url = f"{SERVER_URL.rstrip('/')}/live/{USERNAME}/{PASSWORD}/{active_id}.ts"
             out = f"{base_path}.mp4" if segment == 0 else f"{base_path}_part{segment}.mp4"
             job.output_file = out
 
@@ -1661,13 +1673,33 @@ class IPTVRecorderApp(ctk.CTk):
                 "-i", stream_url,
                 "-t", str(int(remaining)),
                 "-c", "copy",
-                "-bsf:a", "aac_adtstoasc",
                 out,
             ]
 
             try:
-                job.process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                retcode = job.process.wait()
+                job.process = subprocess.Popen(
+                    cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    **_SUBPROCESS_FLAGS,
+                )
+                _, stderr_bytes = job.process.communicate()
+                retcode = job.process.returncode
+                if retcode != 0 and stderr_bytes:
+                    err_text = stderr_bytes[-8192:].decode("utf-8", errors="replace")
+                    lines = err_text.splitlines()
+                    # Prefer lines that look like real errors over the banner
+                    _ERR_KW = ("error", "invalid", "refused", "failed",
+                               "forbidden", "unauthorized", "404", "403",
+                               "401", "no such", "timeout", "unable")
+                    err_lines = [l.strip() for l in lines
+                                 if l.strip() and any(k in l.lower() for k in _ERR_KW)]
+                    if err_lines:
+                        job._pending_logs.append(f"ffmpeg error: {err_lines[-1]}")
+                    else:
+                        # Fallback: last non-empty non-banner line
+                        non_banner = [l.strip() for l in lines
+                                      if l.strip() and not l.startswith("  lib")]
+                        if non_banner:
+                            job._pending_logs.append(f"ffmpeg: {non_banner[-1]}")
             except FileNotFoundError:
                 job.status     = "error"
                 job.finish_msg = ("Error: ffmpeg not found in PATH.", "red")
@@ -1738,7 +1770,8 @@ class IPTVRecorderApp(ctk.CTk):
                         ]
                         subprocess.run(merge_cmd,
                                        stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL)
+                                       stderr=subprocess.DEVNULL,
+                                       **_SUBPROCESS_FLAGS)
                         if os.path.exists(merged_tmp) and os.path.getsize(merged_tmp) > 0:
                             final = f"{base_path}.mp4"
                             os.replace(merged_tmp, final)
