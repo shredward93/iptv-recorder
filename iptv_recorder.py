@@ -193,7 +193,7 @@ input:focus{border-color:#2563eb}
 .result-item:last-child{border-bottom:none}
 .sel-card{background:#111827;border-radius:8px;padding:12px;margin-top:8px}
 .sel-name{font-weight:600;font-size:15px;margin-bottom:8px}
-.sel-btns{display:flex;gap:6px;margin-bottom:10px}
+.sel-btns{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
 .epg-row{padding:7px 0;border-bottom:1px solid #374151}
 .epg-row:last-child{border-bottom:none}
 .epg-now{background:#1e293b;border-radius:6px;padding:8px;margin:2px 0}
@@ -210,14 +210,20 @@ input:focus{border-color:#2563eb}
 
 <div class="section">
   <div class="sec-title" style="cursor:default">Find Channel</div>
+  <div id="backup-status" style="font-size:12px; color:#3b82f6; margin-bottom:8px; display:none;">
+    Backup: <span id="backup-name-disp" style="font-weight:600"></span>
+    <span onclick="clearBackup()" style="cursor:pointer; text-decoration:underline; margin-left:8px; color:#9ca3af;">Clear</span>
+  </div>
   <input type="search" id="search-input" placeholder="Search 300k+ channels…" oninput="onSearch()" autocomplete="off">
   <div id="search-results"></div>
   <div id="sel-card" style="display:none">
     <div class="sel-card">
       <div class="sel-name" id="sel-name"></div>
       <div class="sel-btns">
-        <button class="btn btn-blue btn-sm" onclick="openModal()">Schedule</button>
+        <button class="btn btn-red btn-sm" onclick="openModal(true)">Record Now</button>
+        <button class="btn btn-blue btn-sm" onclick="openModal(false)">Schedule</button>
         <button class="btn btn-sm btn-gray" id="fav-btn" onclick="toggleFav()">Save</button>
+        <button class="btn btn-gray btn-sm" onclick="setBackup()">Set Backup</button>
       </div>
       <div id="epg-panel"><div class="empty">Loading guide…</div></div>
     </div>
@@ -252,7 +258,7 @@ input:focus{border-color:#2563eb}
 </div>
 
 <script>
-let selId=null,selName=null,allFavs=[],searchTimer=null,logOpen=false;
+let selId=null,selName=null,allFavs=[],searchTimer=null,logOpen=false,isRecordNow=false;
 
 function d64(s){try{return atob(s)}catch(e){return s||''}}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
@@ -262,6 +268,13 @@ function fmt12(ts){const d=new Date(ts*1000);let h=d.getHours(),m=d.getMinutes()
 function refreshStatus(){
   fetch('/api/status').then(r=>r.json()).then(d=>{
     document.getElementById('srv-status').textContent=d.status;
+    const bDisp=document.getElementById('backup-status');
+    if(d.backup_name){
+      document.getElementById('backup-name-disp').textContent=d.backup_name;
+      bDisp.style.display='block';
+    }else{
+      bDisp.style.display='none';
+    }
     const el=document.getElementById('recordings');
     if(!d.recordings.length){el.innerHTML='<div class="empty">No active recordings</div>';return}
     el.innerHTML=d.recordings.map((r,i)=>`
@@ -281,15 +294,15 @@ function refreshFavs(){
     if(!favs.length){el.innerHTML='<div class="empty">No saved channels yet</div>';return}
     el.innerHTML=favs.map(f=>`
       <div class="fav-row">
-        <span class="fav-name">${esc(f.name)}</span>
-        <button class="btn btn-blue btn-sm" onclick="schedFav('${esc(f.id)}','${esc(f.name)}')">Schedule</button>
+        <span class="fav-name" onclick="selectFav('${esc(f.id)}','${esc(f.name)}')">${esc(f.name)}</span>
+        <button class="btn btn-blue btn-sm" onclick="selectFav('${esc(f.id)}','${esc(f.name)}')">Select</button>
         <button class="btn btn-gray btn-sm" onclick="removeFav('${esc(f.name)}')">✕</button>
       </div>`).join('');
     updateFavBtn();
   }).catch(()=>{});
 }
 
-function schedFav(id,name){selId=id;selName=name;openModal()}
+function selectFav(id,name){document.getElementById('search-input').value='';selectChannel(id,name);window.scrollTo({top:0,behavior:'smooth'});}
 
 function updateFavBtn(){
   if(!selId)return;
@@ -365,23 +378,37 @@ function renderEpg(listings){
   }).join('');
 }
 
-function setEpgTime(t, d){document.getElementById('m-time').value=t;if(d)document.getElementById('m-dur').value=d;openModal()}
+function setEpgTime(t, d){document.getElementById('m-time').value=t;if(d)document.getElementById('m-dur').value=d;openModal(false)}
 
 // ── Schedule modal ────────────────────────────────────────────────────────────
-function openModal(){
+function openModal(now=false){
   if(!selId){alert('Select a channel first');return}
-  document.getElementById('modal-title').textContent='Schedule: '+selName;
+  isRecordNow=now;
+  document.getElementById('modal-title').textContent=now?'Record Now: '+selName:'Schedule: '+selName;
+  document.getElementById('m-time').style.display=now?'none':'block';
   document.getElementById('overlay').style.display='block';
 }
 function closeModal(){document.getElementById('overlay').style.display='none'}
 function confirmSchedule(){
-  const time=document.getElementById('m-time').value.trim();
   const dur=parseInt(document.getElementById('m-dur').value);
-  if(!time){alert('Enter a start time');return}
   if(!dur){alert('Enter duration');return}
+  let time='NOW';
+  if(!isRecordNow){
+    time=document.getElementById('m-time').value.trim();
+    if(!time){alert('Enter a start time');return}
+  }
   fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({channel_id:selId,channel_name:selName,start_time:time,duration_mins:dur})
   }).then(r=>r.json()).then(d=>{closeModal();alert(d.message)}).catch(()=>alert('Error'));
+}
+function setBackup(){
+  if(!selId)return;
+  fetch('/api/backup/set',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id:selId,name:selName})
+  }).then(r=>r.json()).then(d=>{refreshStatus();alert(d.message);}).catch(()=>alert('Error'));
+}
+function clearBackup(){
+  fetch('/api/backup/clear',{method:'POST'}).then(()=>refreshStatus());
 }
 function stopJob(i){
   if(!confirm('Stop this recording?'))return;
@@ -466,7 +493,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
 
         if path == "/api/schedule":
             self.app._web_actions.put({"type": "schedule", **body})
-            self._json({"message": f"Scheduled: {body.get('channel_name','')} at {body.get('start_time','')}"})
+            msg = f"Started: {body.get('channel_name','')}" if body.get("start_time") == "NOW" else f"Scheduled: {body.get('channel_name','')} at {body.get('start_time','')}"
+            self._json({"message": msg})
         elif path == "/api/stop":
             self.app._web_actions.put({"type": "stop", "index": body.get("index", 0)})
             self._json({"message": "Stop requested."})
@@ -476,6 +504,12 @@ class RemoteHandler(BaseHTTPRequestHandler):
         elif path == "/api/favorites/remove":
             self.app._web_actions.put({"type": "fav_remove", "name": body.get("name")})
             self._json({"ok": True})
+        elif path == "/api/backup/set":
+            self.app._web_actions.put({"type": "backup_set", "id": body.get("id"), "name": body.get("name")})
+            self._json({"message": f"Backup channel set to: {body.get('name')}"})
+        elif path == "/api/backup/clear":
+            self.app._web_actions.put({"type": "backup_clear"})
+            self._json({"message": "Backup channel cleared"})
         else:
             self.send_response(404); self.end_headers()
 
@@ -757,7 +791,7 @@ class CredentialsDialog(ctk.CTkToplevel):
         super().__init__(parent)
         self._on_save = on_save
         self.title("Account Settings")
-        self.geometry("440x600")
+        self.geometry("440x640")
         self.resizable(False, True)
         self.grab_set()   # modal — blocks the main window
         self.lift()
@@ -783,6 +817,9 @@ class CredentialsDialog(ctk.CTkToplevel):
         self._pass = ctk.CTkEntry(form, show="•")
         self._pass.pack(fill="x", pady=(0, 10))
         self._pass.insert(0, PASSWORD)
+
+        ctk.CTkButton(form, text="Save & Reload Channels",
+                      command=self._save_xtream).pack(fill="x", pady=(5, 10))
 
         ctk.CTkFrame(self, height=1, fg_color="#484949").pack(fill="x", padx=28, pady=(8, 12))
 
@@ -815,15 +852,17 @@ class CredentialsDialog(ctk.CTkToplevel):
         ctk.CTkLabel(tunnel_form, text="Tunnel changes take effect on next app launch.",
                      text_color="gray40", font=("Arial", 10), anchor="w").pack(fill="x", pady=(0, 12))
 
+        ctk.CTkButton(tunnel_form, text="Save & Relaunch App",
+                      fg_color="#c0392b", hover_color="#e74c3c",
+                      command=self._save_tunnel).pack(fill="x", pady=(0, 10))
+
         btns = ctk.CTkFrame(self, fg_color="transparent")
         btns.pack(fill="x", padx=28, pady=(0, 20))
-        ctk.CTkButton(btns, text="Save & Reload Channels",
-                      command=self._save).pack(side="left", expand=True, fill="x", padx=(0, 8))
-        ctk.CTkButton(btns, text="Cancel",
+        ctk.CTkButton(btns, text="Close",
                       fg_color="#575959", hover_color="#484949",
-                      command=self.destroy).pack(side="right")
+                      command=self.destroy).pack(fill="x", expand=True)
 
-    def _save(self):
+    def _save_to_file(self):
         global SERVER_URL, USERNAME, PASSWORD, INSTATUNNEL_API_KEY, INSTATUNNEL_SUBDOMAIN
         SERVER_URL            = self._url.get().strip().rstrip("/")
         USERNAME              = self._user.get().strip()
@@ -841,8 +880,20 @@ class CredentialsDialog(ctk.CTkToplevel):
                 }, f, indent=2)
         except Exception as e:
             print(f"Could not save credentials: {e}")
+
+    def _save_xtream(self):
+        self._save_to_file()
         self.destroy()
         self._on_save()
+
+    def _save_tunnel(self):
+        self._save_to_file()
+        self.destroy()
+        if getattr(sys, "frozen", False):
+            subprocess.Popen([sys.executable] + sys.argv[1:])
+        else:
+            subprocess.Popen([sys.executable] + sys.argv)
+        self.master._on_closing()
 
 
 # ── Main application ──────────────────────────────────────────────────────────
@@ -851,8 +902,20 @@ class IPTVRecorderApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title(f"ELITE IPTV Recorder  v{APP_VERSION}")
-        self.geometry("600x940")
-        self.minsize(540, 780)
+        self.geometry("1050x760")
+        self.minsize(950, 700)
+
+        if sys.platform == "win32":
+            import ctypes
+            try:
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"elite.iptv.recorder.{APP_VERSION}")
+                icon_path = os.path.join(_BUNDLE_DIR, "icon.ico")
+                if os.path.exists(icon_path):
+                    self.iconbitmap(icon_path)
+                elif getattr(sys, "frozen", False):
+                    self.iconbitmap(sys.executable)  # Automatically pull the .exe icon
+            except Exception:
+                pass
 
         self.channel_map           = {}
         self.all_channel_names     = []
@@ -877,6 +940,7 @@ class IPTVRecorderApp(ctk.CTk):
         self._tunnel_lines         = []     # every raw line from tunnel, drained by _tick for logging
         self.backup_channel_name   = None
         self.backup_channel_id     = None
+        self.current_remote_url    = None
 
         self._load_favorites()
         self._build_ui()
@@ -892,21 +956,29 @@ class IPTVRecorderApp(ctk.CTk):
     # ── UI ────────────────────────────────────────────────────────────────────
 
     def _build_ui(self):
-        # Outer scrollable container — EPG expansion will never push UI off screen
-        s = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        s.pack(fill="both", expand=True)
-        self._main_scroll = s
+        # Base container (replaces outer scrollable frame)
+        main_container = ctk.CTkFrame(self, fg_color="transparent")
+        main_container.pack(fill="both", expand=True, padx=20, pady=20)
+        
+        # Left Pane (Configuration)
+        left_pane = ctk.CTkFrame(main_container, fg_color="transparent")
+        left_pane.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        
+        # Right Pane (Monitoring)
+        right_pane = ctk.CTkFrame(main_container, fg_color="transparent", width=400)
+        right_pane.pack_propagate(False)
+        right_pane.pack(side="right", fill="y", expand=False, padx=(10, 0))
 
-        title_row = ctk.CTkFrame(s, fg_color="transparent")
-        title_row.pack(fill="x", padx=20, pady=(20, 12))
+        title_row = ctk.CTkFrame(left_pane, fg_color="transparent")
+        title_row.pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(title_row, text="ELITE IPTV Recorder",
-                     font=("Arial", 22, "bold")).pack(side="left", expand=True)
-        ctk.CTkButton(title_row, text="⚙", width=34, height=34,
+                     font=("Arial", 22, "bold")).pack(side="left")
+        ctk.CTkButton(title_row, text="⚙ Settings", width=100, height=34,
                       fg_color="#484949", hover_color="#575959",
                       command=self._open_settings).pack(side="right")
 
-        panel = ctk.CTkFrame(s)
-        panel.pack(fill="x", padx=20, pady=(0, 8))
+        panel = ctk.CTkFrame(left_pane)
+        panel.pack(fill="both", expand=True)
 
         # ── Saved Channels / Favorites ──
         self.fav_section = ctk.CTkFrame(panel, fg_color="transparent")
@@ -914,8 +986,11 @@ class IPTVRecorderApp(ctk.CTk):
         fav_header = ctk.CTkFrame(self.fav_section, fg_color="transparent")
         fav_header.pack(fill="x")
         ctk.CTkLabel(fav_header, text="Saved Channels", font=("Arial", 12, "bold"), anchor="w").pack(side="left")
-        self.fav_scroll = ctk.CTkScrollableFrame(self.fav_section, height=90, fg_color="#2E2F2F")
-        self.fav_scroll.pack(fill="x", pady=(4, 0))
+        _fav_wrapper = ctk.CTkFrame(self.fav_section, height=55, fg_color="transparent")
+        _fav_wrapper.pack(fill="x", pady=(4, 0))
+        _fav_wrapper.pack_propagate(False)
+        self.fav_scroll = ctk.CTkScrollableFrame(_fav_wrapper, fg_color="#2E2F2F")
+        self.fav_scroll.pack(fill="both", expand=True)
         self._refresh_favorites_panel()
 
         ctk.CTkFrame(panel, height=1, fg_color="#484949").pack(fill="x", padx=15, pady=(8, 8))
@@ -926,10 +1001,9 @@ class IPTVRecorderApp(ctk.CTk):
         self.search_entry.pack(fill="x", padx=15, pady=(0, 4))
         self.search_entry.bind("<KeyRelease>", self._on_search_key)
 
-        # Results + selected label reference points for pack ordering
         self.results_frame = ctk.CTkScrollableFrame(panel, height=130, fg_color="#2E2F2F")
         self._results_anchor = ctk.CTkFrame(panel, height=0, fg_color="transparent")
-        self._results_anchor.pack(fill="x", padx=15)  # zero-height spacer to anchor before
+        self._results_anchor.pack(fill="x", padx=15)
 
         # Selected row
         sel_row = ctk.CTkFrame(panel, fg_color="transparent")
@@ -950,26 +1024,46 @@ class IPTVRecorderApp(ctk.CTk):
         )
         self.preview_btn.pack(side="right", padx=(4, 0))
 
-        # EPG panel (hidden until channel selected, scrollable)
-        self.epg_frame = ctk.CTkScrollableFrame(panel, fg_color="#2E2F2F", height=200)
+        # EPG panel — collapsible, hidden by default
+        _epg_hdr = ctk.CTkFrame(panel, fg_color="transparent")
+        _epg_hdr.pack(fill="x", padx=15, pady=(0, 2))
+        self._epg_toggle_btn = ctk.CTkButton(
+            _epg_hdr, text="▶  Program Guide", font=("Arial", 11, "bold"),
+            fg_color="transparent", hover_color="#3a3b3b", anchor="w",
+            command=self._toggle_epg_section)
+        self._epg_toggle_btn.pack(side="left", fill="x", expand=True)
+        self._epg_expanded = False
 
-        # ── Backup Channel (optional) ──────────────────────────────────────────
+        _epg_wrapper = ctk.CTkFrame(panel, height=150, fg_color="transparent")
+        _epg_wrapper.pack_propagate(False)
+        self.epg_frame = ctk.CTkScrollableFrame(_epg_wrapper, fg_color="#2E2F2F")
+        self.epg_frame.pack(fill="both", expand=True)
+        self._epg_wrapper = _epg_wrapper  # keep ref for show/hide
+
+        # ── Backup Channel (optional, collapsible) ────────────────────────────
         self.backup_frame = ctk.CTkFrame(panel, fg_color="transparent")
         ctk.CTkFrame(self.backup_frame, height=1, fg_color="#484949").pack(fill="x", pady=(4, 6))
         _bkp_hdr = ctk.CTkFrame(self.backup_frame, fg_color="transparent")
         _bkp_hdr.pack(fill="x", pady=(0, 2))
-        ctk.CTkLabel(_bkp_hdr, text="Backup Channel",
-                     font=("Arial", 11, "bold"), anchor="w").pack(side="left")
-        ctk.CTkLabel(_bkp_hdr, text=" — switches if primary down >2 min",
-                     text_color="gray40", font=("Arial", 10), anchor="w").pack(side="left")
+        self._backup_toggle_btn = ctk.CTkButton(
+            _bkp_hdr, text="▶  Backup Channel", font=("Arial", 11, "bold"),
+            fg_color="transparent", hover_color="#3a3b3b", anchor="w",
+            command=self._toggle_backup_section)
+        self._backup_toggle_btn.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(_bkp_hdr, text="optional", text_color="gray40",
+                     font=("Arial", 10), anchor="e").pack(side="right")
+
+        # Collapsible body — hidden by default
+        self._backup_body = ctk.CTkFrame(self.backup_frame, fg_color="transparent")
+        self._backup_expanded = False
         self.backup_search_entry = ctk.CTkEntry(
-            self.backup_frame, placeholder_text="Search for backup channel…", state="disabled")
+            self._backup_body, placeholder_text="Search for backup channel…", state="disabled")
         self.backup_search_entry.pack(fill="x", pady=(0, 4))
         self.backup_search_entry.bind("<KeyRelease>", self._on_backup_search_key)
-        self.backup_results_frame = ctk.CTkScrollableFrame(self.backup_frame, height=100, fg_color="#2E2F2F")
-        self._backup_results_anchor = ctk.CTkFrame(self.backup_frame, height=0, fg_color="transparent")
+        self.backup_results_frame = ctk.CTkScrollableFrame(self._backup_body, height=100, fg_color="#2E2F2F")
+        self._backup_results_anchor = ctk.CTkFrame(self._backup_body, height=0, fg_color="transparent")
         self._backup_results_anchor.pack(fill="x")
-        _bkp_sel_row = ctk.CTkFrame(self.backup_frame, fg_color="transparent")
+        _bkp_sel_row = ctk.CTkFrame(self._backup_body, fg_color="transparent")
         _bkp_sel_row.pack(fill="x", pady=(0, 4))
         self.backup_sel_label = ctk.CTkLabel(
             _bkp_sel_row, text="No backup selected", text_color="gray40", anchor="w")
@@ -981,7 +1075,7 @@ class IPTVRecorderApp(ctk.CTk):
         self.backup_clear_btn.pack(side="right", padx=(4, 0))
         self.backup_frame.pack(fill="x", padx=15, pady=(0, 4))
 
-        self.td_frame = ctk.CTkFrame(panel, fg_color="transparent")  # saved ref for pack ordering
+        self.td_frame = ctk.CTkFrame(panel, fg_color="transparent")
 
         # Time + Duration
         self.td_frame.pack(fill="x", padx=15, pady=(4, 10))
@@ -1025,25 +1119,39 @@ class IPTVRecorderApp(ctk.CTk):
         )
         self.save_m3u_btn.pack(side="right")
 
-        # Status + remote URL
-        self.global_status = ctk.CTkLabel(s, text="Fetching channel list…", text_color="gray")
-        self.global_status.pack(pady=(0, 2))
-        self.remote_label = ctk.CTkLabel(s, text="Remote: starting…", text_color="gray40", font=("Arial", 10))
-        self.remote_label.pack(pady=(0, 6))
+        # ── Right Pane Monitoring Items ──
+        status_panel = ctk.CTkFrame(right_pane)
+        status_panel.pack(fill="x", pady=(0, 12))
+        self.global_status = ctk.CTkLabel(status_panel, text="Fetching channel list…", text_color="gray")
+        self.global_status.pack(pady=(8, 2))
+        self.remote_label = ctk.CTkLabel(status_panel, text="Remote: starting…", text_color="gray40", font=("Arial", 10))
+        self.remote_label.pack(pady=(0, 8))
+        
+        remote_frame = ctk.CTkFrame(status_panel, fg_color="transparent")
+        remote_frame.pack(pady=(0, 8))
+        self.remote_label = ctk.CTkLabel(remote_frame, text="Remote: starting…", text_color="gray40", font=("Arial", 10), cursor="hand2")
+        self.remote_label.pack(side="left")
+        self.remote_label.bind("<Button-1>", lambda e: webbrowser.open(self.current_remote_url) if self.current_remote_url else None)
+        self.remote_copy_btn = ctk.CTkButton(
+            remote_frame, text="Copy", width=40, height=20, font=("Arial", 10),
+            fg_color="#575959", hover_color="#484949",
+            command=self._copy_remote_url, state="disabled"
+        )
+        self.remote_copy_btn.pack(side="left", padx=(8, 0))
 
         # Active Recordings
-        ctk.CTkLabel(s, text="Active Recordings", font=("Arial", 14, "bold"), anchor="w").pack(fill="x", padx=20, pady=(4, 2))
-        self.recordings_frame = ctk.CTkScrollableFrame(s, height=160)
-        self.recordings_frame.pack(fill="x", padx=20, pady=(0, 8))
+        ctk.CTkLabel(right_pane, text="Active Recordings", font=("Arial", 14, "bold"), anchor="w").pack(fill="x", pady=(0, 2))
+        self.recordings_frame = ctk.CTkScrollableFrame(right_pane)
+        self.recordings_frame.pack(fill="both", expand=True, pady=(0, 12))
         self.no_recordings_label = ctk.CTkLabel(self.recordings_frame, text="No recordings scheduled.", text_color="gray")
         self.no_recordings_label.pack(pady=10)
 
         # Recording Log
-        ctk.CTkLabel(s, text="Recording Log", font=("Arial", 14, "bold"), anchor="w").pack(fill="x", padx=20, pady=(4, 2))
-        self.log_box = ctk.CTkTextbox(s, height=110, state="disabled")
-        self.log_box.pack(fill="x", padx=20, pady=(0, 20))
+        ctk.CTkLabel(right_pane, text="Recording Log", font=("Arial", 14, "bold"), anchor="w").pack(fill="x", pady=(0, 2))
+        self.log_box = ctk.CTkTextbox(right_pane, height=200, state="disabled")
+        self.log_box.pack(fill="x", pady=(0, 0))
 
-        # Bind mousewheel to main scroll container after widgets are realised
+        # Bind mousewheel
         self.after(200, self._install_window_scroll)
 
     # ── Favorites ─────────────────────────────────────────────────────────────
@@ -1144,6 +1252,9 @@ class IPTVRecorderApp(ctk.CTk):
                 ip = "localhost"
             url = f"http://{ip}:{WEB_PORT}"
             self.remote_label.configure(text=f"Remote: {url}", text_color="gray")
+            self.current_remote_url = url
+            self.remote_label.configure(text=f"Remote: {url}", text_color="#3498db")
+            self.remote_copy_btn.configure(state="normal")
             self._log(f"Remote control active: {url}")
             self._start_instatunnel()
         except OSError:
@@ -1219,17 +1330,30 @@ class IPTVRecorderApp(ctk.CTk):
         now = datetime.datetime.now()
         recordings = []
         for i, job in enumerate(self.recording_jobs):
-            if job.status not in ("waiting", "recording"):
-                continue
-            if job.status == "recording" and job.actual_start:
+            if job.status == "complete":
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": "Recording finished.", "stoppable": False})
+            elif job.status == "error":
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": "Error encountered.", "stoppable": False})
+            elif job.status == "stopped":
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": "Stopped by user.", "stoppable": False})
+            elif job.status == "waiting":
+                secs = max(0, int((job.start_time - now).total_seconds()))
+                txt = f"Starts in {str(datetime.timedelta(seconds=secs))}"
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": txt, "stoppable": True})
+            elif job.status == "recording" and job.actual_start:
                 elapsed   = int((now - job.actual_start).total_seconds())
                 remaining = max(0, job.duration_mins * 60 - elapsed)
                 txt = f"RECORDING  •  {str(datetime.timedelta(seconds=elapsed))} elapsed  •  {str(datetime.timedelta(seconds=remaining))} remaining"
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": txt, "stoppable": True})
             else:
                 secs = max(0, int((job.start_time - now).total_seconds()))
                 txt = f"Starts in {str(datetime.timedelta(seconds=secs))}"
-            recordings.append({"name": job.channel_name, "status": job.status, "status_text": txt, "stoppable": True})
-        return {"status": self._status_text, "recordings": recordings}
+                recordings.append({"name": job.channel_name, "status": job.status, "status_text": txt, "stoppable": True})
+        return {
+            "status": self._status_text,
+            "backup_name": self.backup_channel_name,
+            "recordings": recordings
+        }
 
     def _process_web_actions(self):
         while not self._web_actions.empty():
@@ -1253,22 +1377,41 @@ class IPTVRecorderApp(ctk.CTk):
                 if name:
                     self._remove_favorite(name)
                     self._log(f"[Remote] Removed channel: '{name}'")
+            elif action["type"] == "backup_set":
+                self.backup_channel_id = action.get("id")
+                self.backup_channel_name = action.get("name")
+                self.backup_sel_label.configure(text=f"Backup: {self.backup_channel_name}", text_color="#3498db")
+                self.backup_clear_btn.configure(state="normal")
+                self._log(f"[Remote] Set backup channel: '{self.backup_channel_name}'")
+            elif action["type"] == "backup_clear":
+                self._clear_backup_channel()
+                self._log("[Remote] Cleared backup channel")
 
     def _web_schedule(self, action):
         try:
             now = datetime.datetime.now()
-            start_time = datetime.datetime.strptime(action["start_time"].strip(), "%I:%M %p").replace(
-                year=now.year, month=now.month, day=now.day
-            )
-            if start_time < now:
-                start_time += datetime.timedelta(days=1)
+            if action.get("start_time") == "NOW":
+                start_time = now
+            else:
+                start_time = datetime.datetime.strptime(action["start_time"].strip(), "%I:%M %p").replace(
+                    year=now.year, month=now.month, day=now.day
+                )
+                if start_time < now:
+                    start_time += datetime.timedelta(days=1)
             job = RecordingJob(
                 action["channel_name"], action["channel_id"],
                 start_time, int(action["duration_mins"]), self.output_dir
             )
+            job.backup_channel_id   = self.backup_channel_id
+            job.backup_channel_name = self.backup_channel_name
             self.recording_jobs.append(job)
             self._add_recording_card(job)
-            self._log(f"[Remote] Scheduled '{job.channel_name}' at {start_time.strftime('%I:%M %p')} for {job.duration_mins} min.")
+            backup_info = f"  Backup: '{self.backup_channel_name}'" if self.backup_channel_name else ""
+            if action.get("start_time") == "NOW":
+                self._log(f"[Remote] Started recording '{job.channel_name}' for {job.duration_mins} min.{backup_info}")
+                self._set_status(f"Recording: {job.channel_name}", "#e74c3c")
+            else:
+                self._log(f"[Remote] Scheduled '{job.channel_name}' at {start_time.strftime('%I:%M %p')} for {job.duration_mins} min.{backup_info}")
             threading.Thread(target=self._run_job, args=(job,), daemon=True).start()
         except Exception as e:
             self._log(f"[Remote] Schedule error: {e}")
@@ -1420,6 +1563,15 @@ class IPTVRecorderApp(ctk.CTk):
             w.destroy()
         self.backup_results_frame.pack_forget()
 
+    def _toggle_backup_section(self):
+        self._backup_expanded = not self._backup_expanded
+        if self._backup_expanded:
+            self._backup_body.pack(fill="x")
+            self._backup_toggle_btn.configure(text="▼  Backup Channel")
+        else:
+            self._backup_body.pack_forget()
+            self._backup_toggle_btn.configure(text="▶  Backup Channel")
+
     def _clear_backup_channel(self):
         self.backup_channel_name = None
         self.backup_channel_id   = None
@@ -1431,6 +1583,19 @@ class IPTVRecorderApp(ctk.CTk):
         self.backup_results_frame.pack_forget()
 
     # ── EPG ───────────────────────────────────────────────────────────────────
+
+    def _toggle_epg_section(self):
+        self._epg_expanded = not self._epg_expanded
+        if self._epg_expanded:
+            self._epg_wrapper.pack(fill="x", padx=15, pady=(0, 6))
+            self._epg_toggle_btn.configure(text="▼  Program Guide")
+        else:
+            self._epg_wrapper.pack_forget()
+            # Restore ✓ if there's guide data loaded
+            has_data = bool(self.epg_frame.winfo_children())
+            self._epg_toggle_btn.configure(
+                text="▶  Program Guide  ✓" if has_data else "▶  Program Guide"
+            )
 
     def _fetch_epg(self, channel_id):
         url = (
@@ -1453,7 +1618,6 @@ class IPTVRecorderApp(ctk.CTk):
         for w in self.epg_frame.winfo_children():
             w.destroy()
         ctk.CTkLabel(self.epg_frame, text="Fetching program guide…", text_color="gray").pack(pady=8, padx=10)
-        self.epg_frame.pack(fill="x", padx=15, pady=(0, 6), before=self.backup_frame)
 
     def _show_epg(self, channel_id, listings):
         if channel_id != self._epg_channel_id:
@@ -1462,8 +1626,9 @@ class IPTVRecorderApp(ctk.CTk):
             w.destroy()
         if not listings:
             ctk.CTkLabel(self.epg_frame, text="No guide data available.", text_color="gray").pack(pady=8, padx=10)
-            self.epg_frame.pack(fill="x", padx=15, pady=(0, 6), before=self.backup_frame)
+            self._epg_toggle_btn.configure(text="▶  Program Guide")
             return
+        self._epg_toggle_btn.configure(text="▶  Program Guide  ✓")
         now = datetime.datetime.now()
         first = True
         for listing in listings:
@@ -1499,7 +1664,6 @@ class IPTVRecorderApp(ctk.CTk):
                              anchor="w", text_color="gray", wraplength=440,
                              font=("Arial", 10)).pack(fill="x", padx=8, pady=(0, 4))
         self._bind_scroll_tree(self.epg_frame)
-        self.epg_frame.pack(fill="x", padx=15, pady=(0, 6), before=self.backup_frame)
 
     # ── Stream Preview ────────────────────────────────────────────────────────
 
@@ -1653,6 +1817,7 @@ class IPTVRecorderApp(ctk.CTk):
         tunnel_url = self._tunnel_url
         if tunnel_url is not None:
             self._tunnel_url = None
+            self.current_remote_url = tunnel_url
             self.remote_label.configure(text=f"Remote (public): {tunnel_url}", text_color="#3498db")
             self._log(f"[Tunnel] URL active: {tunnel_url}")
         tunnel_log = self._tunnel_log
@@ -1674,6 +1839,8 @@ class IPTVRecorderApp(ctk.CTk):
                 job.finish_msg = None
                 self._finalize_card(job, msg, color)
                 self._log(f"{msg} '{job.channel_name}'")
+                if self._status_text == f"Recording: {job.channel_name}":
+                    self._set_status(f"Recording finished: {job.channel_name}", "#2ecc71")
                 continue
             if job.status == "waiting":
                 secs = max(0, int((job.start_time - now).total_seconds()))
@@ -1718,7 +1885,7 @@ class IPTVRecorderApp(ctk.CTk):
                 break  # close enough to the end — done
 
             stream_url = f"{SERVER_URL.rstrip('/')}/live/{USERNAME}/{PASSWORD}/{active_id}.ts"
-            out = f"{base_path}.mp4" if segment == 0 else f"{base_path}_part{segment}.mp4"
+            out = f"{base_path}.ts" if segment == 0 else f"{base_path}_part{segment}.ts"
             job.output_file = out
 
             cmd = [
@@ -1805,14 +1972,14 @@ class IPTVRecorderApp(ctk.CTk):
             # ── Merge parts if FFmpeg restarted during the recording ──────────────
             if segment > 0:
                 parts = (
-                    [f"{base_path}.mp4"] +
-                    [f"{base_path}_part{i}.mp4" for i in range(1, segment + 1)]
+                    [f"{base_path}.ts"] +
+                    [f"{base_path}_part{i}.ts" for i in range(1, segment + 1)]
                 )
                 parts = [p for p in parts if os.path.exists(p) and os.path.getsize(p) > 0]
 
                 if len(parts) > 1:
                     concat_txt = base_path + "_concat.txt"
-                    merged_tmp = base_path + "_merged.mp4"
+                    merged_tmp = base_path + "_merged.ts"
                     merged_ok  = False
                     try:
                         with open(concat_txt, "w") as f:
@@ -1832,7 +1999,7 @@ class IPTVRecorderApp(ctk.CTk):
                                        stderr=subprocess.DEVNULL,
                                        **_SUBPROCESS_FLAGS)
                         if os.path.exists(merged_tmp) and os.path.getsize(merged_tmp) > 0:
-                            final = f"{base_path}.mp4"
+                            final = f"{base_path}.ts"
                             os.replace(merged_tmp, final)
                             for p in parts[1:]:   # delete _part files; parts[0] was overwritten
                                 try: os.remove(p)
@@ -1849,16 +2016,16 @@ class IPTVRecorderApp(ctk.CTk):
 
                     if merged_ok:
                         n = len(parts)
-                        job.finish_msg = (f"Recording complete ({n} parts merged).", "#2ecc71")
+                        job.finish_msg = (f"Recording finished ({n} parts merged).", "#2ecc71")
                     else:
                         job.finish_msg = (
-                            f"Complete — {len(parts)} parts (merge failed, kept separately).",
+                            f"Recording finished — {len(parts)} parts (merge failed, kept separately).",
                             "#e67e22",
                         )
                 else:
-                    job.finish_msg = ("Recording complete.", "#2ecc71")
+                    job.finish_msg = ("Recording finished.", "#2ecc71")
             else:
-                job.finish_msg = ("Recording complete.", "#2ecc71")
+                job.finish_msg = ("Recording finished.", "#2ecc71")
 
             job.status = "complete"
 
@@ -1870,6 +2037,8 @@ class IPTVRecorderApp(ctk.CTk):
             job.process.terminate()
         self._finalize_card(job, "Stopped by user.", "#e67e22")
         self._log(f"User stopped: '{job.channel_name}'")
+        if self._status_text == f"Recording: {job.channel_name}":
+            self._set_status(f"Stopped: {job.channel_name}", "#e67e22")
 
     def _finalize_card(self, job, message, color):
         if job.status_label: job.status_label.configure(text=message, text_color=color)
@@ -1913,6 +2082,15 @@ class IPTVRecorderApp(ctk.CTk):
     def _set_status(self, message, color="gray"):
         self._status_text = message
         self.global_status.configure(text=message, text_color=color)
+
+    def _copy_remote_url(self):
+        if self.current_remote_url:
+            self.clipboard_clear()
+            self.clipboard_append(self.current_remote_url)
+            self.update()
+            self._log("Remote URL copied to clipboard.")
+            self.remote_copy_btn.configure(text="Copied!", fg_color="#1a6b3a")
+            self.after(2000, lambda: self.remote_copy_btn.configure(text="Copy", fg_color="#575959"))
 
     def _bind_scroll_tree(self, _scrollable_frame):
         """No-op — scrolling handled by _install_window_scroll."""
