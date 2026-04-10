@@ -193,7 +193,7 @@ input:focus{border-color:#2563eb}
 .result-item:last-child{border-bottom:none}
 .sel-card{background:#111827;border-radius:8px;padding:12px;margin-top:8px}
 .sel-name{font-weight:600;font-size:15px;margin-bottom:8px}
-.sel-btns{display:flex;gap:6px;margin-bottom:10px}
+.sel-btns{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
 .epg-row{padding:7px 0;border-bottom:1px solid #374151}
 .epg-row:last-child{border-bottom:none}
 .epg-now{background:#1e293b;border-radius:6px;padding:8px;margin:2px 0}
@@ -210,14 +210,20 @@ input:focus{border-color:#2563eb}
 
 <div class="section">
   <div class="sec-title" style="cursor:default">Find Channel</div>
+  <div id="backup-status" style="font-size:12px; color:#3b82f6; margin-bottom:8px; display:none;">
+    Backup: <span id="backup-name-disp" style="font-weight:600"></span>
+    <span onclick="clearBackup()" style="cursor:pointer; text-decoration:underline; margin-left:8px; color:#9ca3af;">Clear</span>
+  </div>
   <input type="search" id="search-input" placeholder="Search 300k+ channels…" oninput="onSearch()" autocomplete="off">
   <div id="search-results"></div>
   <div id="sel-card" style="display:none">
     <div class="sel-card">
       <div class="sel-name" id="sel-name"></div>
       <div class="sel-btns">
-        <button class="btn btn-blue btn-sm" onclick="openModal()">Schedule</button>
+        <button class="btn btn-red btn-sm" onclick="openModal(true)">Record Now</button>
+        <button class="btn btn-blue btn-sm" onclick="openModal(false)">Schedule</button>
         <button class="btn btn-sm btn-gray" id="fav-btn" onclick="toggleFav()">Save</button>
+        <button class="btn btn-gray btn-sm" onclick="setBackup()">Set Backup</button>
       </div>
       <div id="epg-panel"><div class="empty">Loading guide…</div></div>
     </div>
@@ -252,7 +258,7 @@ input:focus{border-color:#2563eb}
 </div>
 
 <script>
-let selId=null,selName=null,allFavs=[],searchTimer=null,logOpen=false;
+let selId=null,selName=null,allFavs=[],searchTimer=null,logOpen=false,isRecordNow=false;
 
 function d64(s){try{return atob(s)}catch(e){return s||''}}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
@@ -262,6 +268,13 @@ function fmt12(ts){const d=new Date(ts*1000);let h=d.getHours(),m=d.getMinutes()
 function refreshStatus(){
   fetch('/api/status').then(r=>r.json()).then(d=>{
     document.getElementById('srv-status').textContent=d.status;
+    const bDisp=document.getElementById('backup-status');
+    if(d.backup_name){
+      document.getElementById('backup-name-disp').textContent=d.backup_name;
+      bDisp.style.display='block';
+    }else{
+      bDisp.style.display='none';
+    }
     const el=document.getElementById('recordings');
     if(!d.recordings.length){el.innerHTML='<div class="empty">No active recordings</div>';return}
     el.innerHTML=d.recordings.map((r,i)=>`
@@ -289,7 +302,7 @@ function refreshFavs(){
   }).catch(()=>{});
 }
 
-function schedFav(id,name){selId=id;selName=name;openModal()}
+function schedFav(id,name){selId=id;selName=name;openModal(false)}
 
 function updateFavBtn(){
   if(!selId)return;
@@ -365,23 +378,37 @@ function renderEpg(listings){
   }).join('');
 }
 
-function setEpgTime(t, d){document.getElementById('m-time').value=t;if(d)document.getElementById('m-dur').value=d;openModal()}
+function setEpgTime(t, d){document.getElementById('m-time').value=t;if(d)document.getElementById('m-dur').value=d;openModal(false)}
 
 // ── Schedule modal ────────────────────────────────────────────────────────────
-function openModal(){
+function openModal(now=false){
   if(!selId){alert('Select a channel first');return}
-  document.getElementById('modal-title').textContent='Schedule: '+selName;
+  isRecordNow=now;
+  document.getElementById('modal-title').textContent=now?'Record Now: '+selName:'Schedule: '+selName;
+  document.getElementById('m-time').style.display=now?'none':'block';
   document.getElementById('overlay').style.display='block';
 }
 function closeModal(){document.getElementById('overlay').style.display='none'}
 function confirmSchedule(){
-  const time=document.getElementById('m-time').value.trim();
   const dur=parseInt(document.getElementById('m-dur').value);
-  if(!time){alert('Enter a start time');return}
   if(!dur){alert('Enter duration');return}
+  let time='NOW';
+  if(!isRecordNow){
+    time=document.getElementById('m-time').value.trim();
+    if(!time){alert('Enter a start time');return}
+  }
   fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({channel_id:selId,channel_name:selName,start_time:time,duration_mins:dur})
   }).then(r=>r.json()).then(d=>{closeModal();alert(d.message)}).catch(()=>alert('Error'));
+}
+function setBackup(){
+  if(!selId)return;
+  fetch('/api/backup/set',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id:selId,name:selName})
+  }).then(r=>r.json()).then(d=>{refreshStatus();alert(d.message);}).catch(()=>alert('Error'));
+}
+function clearBackup(){
+  fetch('/api/backup/clear',{method:'POST'}).then(()=>refreshStatus());
 }
 function stopJob(i){
   if(!confirm('Stop this recording?'))return;
@@ -466,7 +493,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
 
         if path == "/api/schedule":
             self.app._web_actions.put({"type": "schedule", **body})
-            self._json({"message": f"Scheduled: {body.get('channel_name','')} at {body.get('start_time','')}"})
+            msg = f"Started: {body.get('channel_name','')}" if body.get("start_time") == "NOW" else f"Scheduled: {body.get('channel_name','')} at {body.get('start_time','')}"
+            self._json({"message": msg})
         elif path == "/api/stop":
             self.app._web_actions.put({"type": "stop", "index": body.get("index", 0)})
             self._json({"message": "Stop requested."})
@@ -476,6 +504,12 @@ class RemoteHandler(BaseHTTPRequestHandler):
         elif path == "/api/favorites/remove":
             self.app._web_actions.put({"type": "fav_remove", "name": body.get("name")})
             self._json({"ok": True})
+        elif path == "/api/backup/set":
+            self.app._web_actions.put({"type": "backup_set", "id": body.get("id"), "name": body.get("name")})
+            self._json({"message": f"Backup channel set to: {body.get('name')}"})
+        elif path == "/api/backup/clear":
+            self.app._web_actions.put({"type": "backup_clear"})
+            self._json({"message": "Backup channel cleared"})
         else:
             self.send_response(404); self.end_headers()
 
@@ -757,7 +791,7 @@ class CredentialsDialog(ctk.CTkToplevel):
         super().__init__(parent)
         self._on_save = on_save
         self.title("Account Settings")
-        self.geometry("440x600")
+        self.geometry("440x640")
         self.resizable(False, True)
         self.grab_set()   # modal — blocks the main window
         self.lift()
@@ -783,6 +817,9 @@ class CredentialsDialog(ctk.CTkToplevel):
         self._pass = ctk.CTkEntry(form, show="•")
         self._pass.pack(fill="x", pady=(0, 10))
         self._pass.insert(0, PASSWORD)
+
+        ctk.CTkButton(form, text="Save & Reload Channels",
+                      command=self._save_xtream).pack(fill="x", pady=(5, 10))
 
         ctk.CTkFrame(self, height=1, fg_color="#484949").pack(fill="x", padx=28, pady=(8, 12))
 
@@ -815,15 +852,17 @@ class CredentialsDialog(ctk.CTkToplevel):
         ctk.CTkLabel(tunnel_form, text="Tunnel changes take effect on next app launch.",
                      text_color="gray40", font=("Arial", 10), anchor="w").pack(fill="x", pady=(0, 12))
 
+        ctk.CTkButton(tunnel_form, text="Save & Relaunch App",
+                      fg_color="#c0392b", hover_color="#e74c3c",
+                      command=self._save_tunnel).pack(fill="x", pady=(0, 10))
+
         btns = ctk.CTkFrame(self, fg_color="transparent")
         btns.pack(fill="x", padx=28, pady=(0, 20))
-        ctk.CTkButton(btns, text="Save & Reload Channels",
-                      command=self._save).pack(side="left", expand=True, fill="x", padx=(0, 8))
-        ctk.CTkButton(btns, text="Cancel",
+        ctk.CTkButton(btns, text="Close",
                       fg_color="#575959", hover_color="#484949",
-                      command=self.destroy).pack(side="right")
+                      command=self.destroy).pack(fill="x", expand=True)
 
-    def _save(self):
+    def _save_to_file(self):
         global SERVER_URL, USERNAME, PASSWORD, INSTATUNNEL_API_KEY, INSTATUNNEL_SUBDOMAIN
         SERVER_URL            = self._url.get().strip().rstrip("/")
         USERNAME              = self._user.get().strip()
@@ -841,8 +880,20 @@ class CredentialsDialog(ctk.CTkToplevel):
                 }, f, indent=2)
         except Exception as e:
             print(f"Could not save credentials: {e}")
+
+    def _save_xtream(self):
+        self._save_to_file()
         self.destroy()
         self._on_save()
+
+    def _save_tunnel(self):
+        self._save_to_file()
+        self.destroy()
+        if getattr(sys, "frozen", False):
+            subprocess.Popen([sys.executable] + sys.argv[1:])
+        else:
+            subprocess.Popen([sys.executable] + sys.argv)
+        self.master._on_closing()
 
 
 # ── Main application ──────────────────────────────────────────────────────────
@@ -1229,7 +1280,11 @@ class IPTVRecorderApp(ctk.CTk):
                 secs = max(0, int((job.start_time - now).total_seconds()))
                 txt = f"Starts in {str(datetime.timedelta(seconds=secs))}"
             recordings.append({"name": job.channel_name, "status": job.status, "status_text": txt, "stoppable": True})
-        return {"status": self._status_text, "recordings": recordings}
+        return {
+            "status": self._status_text,
+            "backup_name": self.backup_channel_name,
+            "recordings": recordings
+        }
 
     def _process_web_actions(self):
         while not self._web_actions.empty():
@@ -1253,22 +1308,41 @@ class IPTVRecorderApp(ctk.CTk):
                 if name:
                     self._remove_favorite(name)
                     self._log(f"[Remote] Removed channel: '{name}'")
+            elif action["type"] == "backup_set":
+                self.backup_channel_id = action.get("id")
+                self.backup_channel_name = action.get("name")
+                self.backup_sel_label.configure(text=f"Backup: {self.backup_channel_name}", text_color="#3498db")
+                self.backup_clear_btn.configure(state="normal")
+                self._log(f"[Remote] Set backup channel: '{self.backup_channel_name}'")
+            elif action["type"] == "backup_clear":
+                self._clear_backup_channel()
+                self._log("[Remote] Cleared backup channel")
 
     def _web_schedule(self, action):
         try:
             now = datetime.datetime.now()
-            start_time = datetime.datetime.strptime(action["start_time"].strip(), "%I:%M %p").replace(
-                year=now.year, month=now.month, day=now.day
-            )
-            if start_time < now:
-                start_time += datetime.timedelta(days=1)
+            if action.get("start_time") == "NOW":
+                start_time = now
+            else:
+                start_time = datetime.datetime.strptime(action["start_time"].strip(), "%I:%M %p").replace(
+                    year=now.year, month=now.month, day=now.day
+                )
+                if start_time < now:
+                    start_time += datetime.timedelta(days=1)
             job = RecordingJob(
                 action["channel_name"], action["channel_id"],
                 start_time, int(action["duration_mins"]), self.output_dir
             )
+            job.backup_channel_id   = self.backup_channel_id
+            job.backup_channel_name = self.backup_channel_name
             self.recording_jobs.append(job)
             self._add_recording_card(job)
-            self._log(f"[Remote] Scheduled '{job.channel_name}' at {start_time.strftime('%I:%M %p')} for {job.duration_mins} min.")
+            backup_info = f"  Backup: '{self.backup_channel_name}'" if self.backup_channel_name else ""
+            if action.get("start_time") == "NOW":
+                self._log(f"[Remote] Started recording '{job.channel_name}' for {job.duration_mins} min.{backup_info}")
+                self._set_status(f"Recording: {job.channel_name}", "#e74c3c")
+            else:
+                self._log(f"[Remote] Scheduled '{job.channel_name}' at {start_time.strftime('%I:%M %p')} for {job.duration_mins} min.{backup_info}")
             threading.Thread(target=self._run_job, args=(job,), daemon=True).start()
         except Exception as e:
             self._log(f"[Remote] Schedule error: {e}")
