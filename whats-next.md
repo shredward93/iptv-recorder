@@ -1,174 +1,163 @@
-# Whats Next — ELITE IPTV Recorder
+# Whats Next — ELITE IPTV DVR
 
+```xml
 <original_task>
-Two tasks:
-1. Modularize the monolithic IPTV Recorder (`iptv_recorder.py`, ~2156 lines) into a clean package structure — completed in prior sessions.
-2. Merge all stale feature branches into `main` without losing the NHL/league scoreboard feature added directly to `main`.
+UI polish + bug fixes on the existing ELITE IPTV Recorder (iptv-recorder repo), plus architectural planning and repo setup for a new Android TV DVR variant (ELITE IPTV DVR).
 </original_task>
 
 <work_completed>
 
-## Modularization (completed in prior sessions — verified this session)
+## iptv-recorder repo — UI & bug fixes (ui/app.py)
 
-Final package structure committed to `main`:
+### 1. Saved Channels box height
+- File: `ui/app.py` line ~113
+- Changed `_fav_wrapper` height from `55` → `120` px
+- Was barely showing one channel row; now fits 3–4 before scrolling
 
-```
-main.py                  ← thin entrypoint (_check_ffmpeg, load_credentials, app.mainloop)
-config.py                ← APP_VERSION, _SUBPROCESS_FLAGS, _BUNDLE_DIR, FAVORITES_FILE,
-                            CREDENTIALS_FILE, SETTINGS_FILE, WEB_PORT, credential globals
-core/__init__.py
-core/credentials.py      ← load_credentials(), save_credentials()
-core/channels.py         ← fetch_channels()
-core/epg.py              ← fetch_epg(), decode_epg_text()
-core/favorites.py        ← load_favorites(), save_favorites()
-core/recorder.py         ← RecordingJob dataclass + run_job()
-core/tunnel.py           ← TunnelManager class
-core/web_server.py       ← WebContext dataclass + RemoteHandler + start_web_server()
-ui/__init__.py
-ui/app.py                ← IPTVRecorderApp(ctk.CTk) — full refactored UI class
-ui/dialogs.py            ← SetupWizard, CredentialsDialog
-static/remote.html       ← mobile web remote UI (extracted from embedded string)
-```
+### 2. Channel search results height
+- File: `ui/app.py` line ~169
+- Changed `self.results_frame` height from `130` → `160` px
 
-Key architectural rules in place:
-- `core/` has zero UI imports
-- `ui/` never calls FFmpeg directly
-- `WebContext` dataclass bridges HTTP handler and app without circular imports
-- `TunnelManager` encapsulates InstaTunnel subprocess with thread-safe attribute polling
-- `RecordingJob` has `card_frame`, `status_label`, `stop_btn = None` stubs (set later by `_add_recording_card`)
-- `start.bat` updated to launch `main.py` instead of `iptv_recorder.py`
+### 3. EPG "unattached from button" bug — FIXED
+- Root cause: `_epg_wrapper` was a direct child of `panel` but not packed at build time. When `_toggle_epg_section` called `.pack()` later, tkinter appended it to the END of panel's pack stack — so the EPG content appeared at the bottom of the window, visually disconnected from the toggle button above it.
+- Fix: wrapped both `_epg_hdr` (toggle button) and `_epg_wrapper` (content) inside a shared `_epg_section` container frame. Now toggling packs/unpacks the wrapper INSIDE the section, always directly below the button.
+- Also increased EPG wrapper height: `150` → `200` px
+- Also updated `_toggle_epg_section()` — changed pack call from `pack(fill="x", padx=15, pady=(0, 6))` to `pack(fill="x", pady=(4, 0))` since padding is now on the section container.
 
-## Branch cleanup (this session)
+### 4. Default output folder
+- File: `ui/app.py` line ~53
+- Changed `self.output_dir = os.path.expanduser("~")` → `self.output_dir = config._APP_DIR`
+- `_load_settings()` still overrides with user's saved choice — persistent behavior unchanged
 
-- `main` already contained: NHL/league scoreboard (`7090d36`), modular split (`9e853ff`), and everything from `full-remote-features` via merge `77ca5e0`
-- `full-remote-features` and `modular-architecture` were fully behind `main` — nothing unique to preserve
-- Deleted local branches: `full-remote-features`, `modular-architecture`
-- Deleted remote branch: `full-remote-features` (`modular-architecture` was never on remote)
-- `modularize` branch still exists locally — stale, safe to delete
+### 5. NHL team name search fix
+- File: `ui/app.py`, `_render_sports()` method (~line 790)
+- Was using `event.get("shortName")` → gave abbreviations like "BUF NYR" that matched nothing in channel search
+- Fix: extract `displayName` from `event["competitions"][0]["competitors"][x]["team"]["displayName"]` for each competitor
+- Now produces full names like "Buffalo Sabres New York Rangers" which match channel names
+- Falls back to old abbreviation-split if competitors data unavailable
 
-## Auto-compact setting
+### 6. Program Guide auto-expands on channel select
+- File: `ui/app.py`, `_select_channel()` method (~line 627)
+- Added: `if not self._epg_expanded: self._toggle_epg_section()`
+- Triggers for both search result selection and saved channel button clicks
 
-- Created `.claude/settings.json` with `"autoCompact": true`
+## ELITE IPTV DVR repo — created
+
+- Repo location: `C:\Users\eddyd\Documents\VS Code\ELITE IPTV DVR\`
+- Git initialized, 2 commits, clean state
+- All PC source files copied: `core/`, `ui/`, `config.py`, `main.py`, `iptv_recorder.py`, `README.md`, `ROADMAP.md`
+- `.gitignore` added: excludes `__pycache__`, credentials, favorites, settings, `.ts`/`.mp4` files, `dvr_buffer/`, `recordings/`
+- `__pycache__` removed from git tracking
+
+### IMPLEMENTATION.md created
+Full architecture document covering:
+- Two-repo system overview (PC brain + Android TV thin client)
+- Phase 1: PC DVR engine — `core/dvr_manager.py`, FFmpeg segment mode, 30-min segments, 12-segment rolling 6-hour window, dual storage caps (hours + GB)
+- All new API endpoints: `/dvr/start`, `/dvr/stop`, `/dvr/segments`, `/dvr/stream/<seg>`, `/dvr/status`, `/recordings`, `/recordings/<file>`
+- Phase 2: Android TV app — Kotlin + Jetpack Compose for TV + Retrofit + Media3/ExoPlayer, 6 screens (Pair, Channel Browser, TV Guide, Player, DVR Library, Settings)
+- Live DVR playback flow (ConcatenatingMediaSource, segment polling, live edge seek-bar cap)
+- Phase 3: Polish (tray mode, UDP auto-discovery, push notifications, storage dashboard)
+- Full build order (10 steps)
+
+### CLAUDE.md created
+Skill/model guidance:
+- Haiku model for read-heavy tasks (large file reads, log scanning, XML layouts)
+- Sonnet default for coding/edits
+- Skill trigger table: `senior-architect` before new module design, `research:technical` for Android/Kotlin questions, `create-plans` for phase starts, `simplify` post-implementation, `debug-like-expert` for stubborn bugs, `whats-next` for handoffs
+- Key rules: IMPLEMENTATION.md first, no business logic in `ui/`, Android is thin client, dual caps always enforced, HTTP range required on all file endpoints
 
 </work_completed>
 
 <work_remaining>
 
-### Housekeeping
+## iptv-recorder repo
+- Commit the 6 UI/bug fixes from this session — edits are saved but NOT yet git committed
+- Optional future: make PC app run as Windows system tray (discussed, not requested yet)
 
-1. **Delete stale `modularize` branch**:
-   ```bash
-   git branch -D modularize
-   ```
+## ELITE IPTV DVR repo — build order (from IMPLEMENTATION.md)
 
-2. **Verify end-to-end startup** — run the app from `main.py` once to confirm all module imports resolve cleanly:
-   ```bash
-   python main.py
-   ```
+### Phase 1 — PC DVR Engine (start here)
+1. **`core/dvr_manager.py`** — new file
+   - `DVRJob` class (channel_id, channel_name, output_dir)
+   - FFmpeg segment mode: `-f segment -segment_time 1800 -reset_timestamps 1 seg_%03d.ts`
+   - Segment rotation: when seg N+1 starts, delete seg N-12
+   - Dual cap enforcement: max hours (default 6) + max GB (default 50)
+   - Separate "protected" recordings from auto-deletable buffer segments
+   - Methods: `start()`, `stop()`, `get_segments()`, `enforce_caps()`
 
-### Android TV API expansion (from ROADMAP — not started)
+2. **`core/web_server.py`** — extend existing
+   - `POST /dvr/start` — accepts `{channel_id, channel_name}`, starts DVRJob
+   - `POST /dvr/stop` — stops active DVRJob
+   - `GET /dvr/segments` — returns JSON: `[{filename, duration_secs, size_bytes, index}]`
+   - `GET /dvr/stream/<seg>` — serves `.ts` file with HTTP 206 range request support
+   - `GET /dvr/status` — returns `{buffer_hours, buffer_gb, cap_hours, cap_gb, active}`
+   - `GET /recordings` — lists completed scheduled recordings
+   - `GET /recordings/<filename>` — serves completed recording with range support
 
-Add these endpoints to `core/web_server.py`:
-- `GET /api/info` — app version, server name, uptime
-- `GET /api/channels/all` — full channel list (paginated)
-- `GET /api/recordings` — list of active/scheduled recordings
-- `GET /api/stream/live/{channel_id}` — proxied or redirect stream URL
-- `POST /api/record` — schedule a new recording job
-- `DELETE /api/record/{id}` — cancel a recording
+3. **`config.py`** — add:
+   - `DVR_BUFFER_DIR` — default: `_APP_DIR/dvr_buffer`
+   - `DVR_MAX_HOURS` — default: 6
+   - `DVR_MAX_GB` — default: 50
 
-### Stream proxying decision (unresolved)
+4. **`ui/dialogs.py`** — add DVR settings to Settings dialog:
+   - DVR buffer max hours (spinner)
+   - DVR storage cap GB (spinner)
+   - DVR buffer folder (browse button)
 
-Does the Android TV app play streams **directly** from the IPTV provider (PC backend just passes the URL), or does the **PC proxy the stream** (Android → PC → IPTV provider)?
-- Direct: simpler, lower latency, but exposes XtreamCodes credentials to the TV device
-- Proxy: keeps credentials server-side, adds a network hop, requires the PC to handle stream bandwidth
+### Phase 2 — Android TV App
+5. Create `android/` directory inside DVR repo, init Android Studio project
+   - Language: Kotlin, Min SDK: API 21, Jetpack Compose for TV + Retrofit2 + Media3 ExoPlayer
 
-### Web remote modernization (from ROADMAP — not started)
+6. Pair screen → Channel Browser → Player (DVR seek) → TV Guide → DVR Library
 
-Expand `static/remote.html` into a full SPA. Senior architect recommended Option A (web SPA as primary UI, CTk becomes a tray icon / background service) over Option B (PyWebView), since the API layer is already in place and this aligns with the Android TV goal.
-
-### Android TV Kotlin app (from ROADMAP — not started)
-
-ExoPlayer-based companion app consuming the `/api/*` REST layer over LAN or InstaTunnel.
+### Phase 3 — Polish (lower priority)
+- PC tray mode (pystray), Android UDP auto-discovery, SSE push notifications
 
 </work_remaining>
 
 <attempted_approaches>
-
-## Branch deletion — `full-remote-features` local
-
-First attempt used `git branch -d` (safe delete). Git refused because the local branch was not fully merged into its remote tracking ref `refs/remotes/origin/full-remote-features`. Used `git branch -D` (force) — safe because `main` already contained all relevant commits.
-
-## Remote branch `modular-architecture`
-
-Attempted `git push origin --delete modular-architecture` — remote ref did not exist (branch was never pushed). No action needed.
-
-## Auto-compact threshold
-
-User requested 50% threshold. Claude Code's `settings.json` supports `autoCompact: true` but does not expose a configurable percentage threshold — compaction triggers automatically near the context limit. The 50% granularity is not available via project settings.
-
+- No failed approaches this session.
+- EPG fix: considered tkinter `grid` layout to allow insertion at arbitrary position — rejected in favor of container frame approach (simpler, no panel refactor needed).
 </attempted_approaches>
 
 <critical_context>
 
-## Architecture hard rules
+## iptv-recorder repo
 
-- `core/` — zero UI imports (no customtkinter, no tkinter)
-- `ui/` — never calls FFmpeg directly; all recording dispatch goes through `threading.Thread(target=run_job, args=(job,), daemon=True)`
-- Threading model: daemon threads + `self.after(1000, _tick)` polling — no asyncio
-- Credentials in `~/.credentials.json` (path = `config.CREDENTIALS_FILE`), loaded into module-level globals in `config.py`, refreshed via `load_credentials()` after settings save
+- **EPG toggle state**: `self._epg_expanded` bool. Always call `_toggle_epg_section()` to expand/collapse — never manipulate `_epg_wrapper` directly.
+- **Settings persistence**: `_load_settings()` / `_save_settings()` read/write `settings.json` in `config._APP_DIR`. Only `output_dir` persisted currently.
+- **Channel map**: `self.channel_map` = `{name: stream_id}`. FFmpeg URL: `{SERVER_URL}/live/{USERNAME}/{PASSWORD}/{stream_id}.ts`
+- **Web server**: Flask on port 8080 in `core/web_server.py`. InstaTunnel in `core/tunnel.py` exposes it publicly — DVR endpoints get remote access for free.
 
-## Key module interfaces
+## ELITE IPTV DVR repo
 
-**`WebContext`** (`core/web_server.py`):
-```python
-WebContext(
-    get_status_fn=callable,      # → dict with jobs/tunnel/port info
-    get_channels_fn=callable,    # (query: str) → list[{name, id}]
-    get_favorites_fn=callable,   # → list[str]
-    get_log_fn=callable,         # → list[str]
-    action_queue=queue.Queue,    # UI actions: {"action": "record", ...}
-)
-```
-
-**`TunnelManager`** (`core/tunnel.py`):
-- `.start()` / `.stop()` — launch/kill InstaTunnel subprocess
-- `.url` — current public URL (None if not connected)
-- `.log` / `.lines` — log output for UI display
-
-**`RecordingJob`** (`core/recorder.py`):
-- UI widget stubs: `card_frame`, `status_label`, `stop_btn` — all `None` at construction, set by `IPTVRecorderApp._add_recording_card()`
-- `_pending_logs: list[str]` — log lines queued by bg thread, drained by `_tick()`
-- `finish_msg: tuple[str, str] | None` — `(message, color)` set by bg thread, consumed by `_tick()`
-
-## Distribution constraint
-
-PyInstaller `.exe` build must keep working. `config._BUNDLE_DIR` handles frozen vs. dev path for assets (`ember.json` theme, etc.).
-
-## NHL/scoreboard feature
-
-Committed as `7090d36 league scoreboard` on `main`. Uses NHL API (and possibly other league APIs). This commit was made directly to `main` before modularization — confirm whether its code landed in `ui/app.py` or still references parts of `iptv_recorder.py`.
-
-## GitHub remote
-
-- Repo: `https://github.com/shredward93/iptv-recorder.git`
-- Only `main` branch remains remotely (plus local stale `modularize`)
+- **ui/app.py has all session bug fixes** — copy was made AFTER fixes, it's current.
+- **IMPLEMENTATION.md is the API contract** between PC and Android — read before designing any endpoint.
+- **DVR buffer segments are `.ts`** — ExoPlayer plays natively via `ProgressiveMediaSource`. No transcoding.
+- **HTTP range requests are required** on all file-serving endpoints — ExoPlayer needs them to seek.
+- **Two storage caps always enforced together** — check both on every new segment creation.
+- **Protected recordings** (RecordingJob) must never be touched by DVR cleanup. Separate dirs: `dvr_buffer/` vs user `output_dir`.
+- **DVRJob should be fully separate from RecordingJob** — different FFmpeg flags, different lifecycle.
+- **Android min SDK**: API 21 covers ~95% of Android TV devices. Decide before creating project.
 
 </critical_context>
 
 <current_state>
 
-| Item | Status |
-|------|--------|
-| Modularization (all core + ui modules) | ✅ Complete, on `main` |
-| `start.bat` → `main.py` | ✅ Complete |
-| Branch cleanup | ✅ Complete |
-| `.claude/settings.json` auto-compact | ✅ Created |
-| `modularize` local branch | ⚠️ Still exists locally — safe to delete |
-| End-to-end app verification (`python main.py`) | ❌ Not run this session |
-| Android TV API endpoints | ❌ Not started |
-| Web SPA expansion | ❌ Not started |
-| Android TV Kotlin app | ❌ Not started |
+## iptv-recorder repo
+- Branch: `main`, working tree has unsaved (uncommitted) edits to `ui/app.py`
+- **Immediate action**: `git add ui/app.py && git commit` to capture session fixes
 
-**Current branch:** `main`, clean working tree.
+## ELITE IPTV DVR repo
+- Branch: `master` — consider renaming to `main`
+- 2 clean commits, no Android code yet
+- Next action: open in fresh Claude session, read IMPLEMENTATION.md, start `core/dvr_manager.py`
+
+## Open questions
+- DVRJob separate from RecordingJob? (Recommend: yes, separate)
+- Android min SDK: API 21 vs 23?
+- Auto-discovery: UDP broadcast vs mDNS?
+- Tray mode: hide tkinter entirely or keep accessible?
 
 </current_state>
+```
