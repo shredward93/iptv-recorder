@@ -995,6 +995,47 @@ class IPTVRecorderApp(ctk.CTk):
 
         ctk.CTkFrame(panel, height=1, fg_color="#484949").pack(fill="x", padx=15, pady=(8, 8))
 
+        # ── Live Sports Today (collapsible) ──
+        self.sports_frame = ctk.CTkFrame(panel, fg_color="transparent")
+        _spt_hdr = ctk.CTkFrame(self.sports_frame, fg_color="transparent")
+        _spt_hdr.pack(fill="x", pady=(0, 2))
+        self._sports_toggle_btn = ctk.CTkButton(
+            _spt_hdr, text="▶  Live Sports Today", font=("Arial", 11, "bold"),
+            fg_color="transparent", hover_color="#3a3b3b", anchor="w",
+            command=self._toggle_sports_section)
+        self._sports_toggle_btn.pack(side="left", fill="x", expand=True)
+
+        self._sports_body = ctk.CTkFrame(self.sports_frame, fg_color="transparent")
+        self._sports_expanded = False
+
+        _spt_controls = ctk.CTkFrame(self._sports_body, fg_color="transparent")
+        _spt_controls.pack(fill="x", pady=(0, 4))
+
+        self._sports_league = ctk.StringVar(value="NHL")
+        self.sports_combo = ctk.CTkComboBox(
+            _spt_controls, variable=self._sports_league,
+            values=["NHL", "NBA", "NFL", "MLB"],
+            width=80, command=self._fetch_sports
+        )
+        self.sports_combo.pack(side="left", padx=(0, 6))
+
+        self.sports_refresh_btn = ctk.CTkButton(
+            _spt_controls, text="Refresh", width=60,
+            fg_color="#575959", hover_color="#484949",
+            command=self._fetch_sports
+        )
+        self.sports_refresh_btn.pack(side="left")
+
+        _spt_wrapper = ctk.CTkFrame(self._sports_body, height=150, fg_color="transparent")
+        _spt_wrapper.pack(fill="x", pady=(4, 0))
+        _spt_wrapper.pack_propagate(False)
+        self.sports_scroll = ctk.CTkScrollableFrame(_spt_wrapper, fg_color="#2E2F2F")
+        self.sports_scroll.pack(fill="both", expand=True)
+
+        self.sports_frame.pack(fill="x", padx=15, pady=(0, 4))
+
+        ctk.CTkFrame(panel, height=1, fg_color="#484949").pack(fill="x", padx=15, pady=(8, 8))
+
         # ── Channel search ──
         ctk.CTkLabel(panel, text="Search Channel", anchor="w").pack(fill="x", padx=15, pady=(0, 2))
         self.search_entry = ctk.CTkEntry(panel, placeholder_text="Loading channels — please wait…", state="disabled")
@@ -1581,6 +1622,138 @@ class IPTVRecorderApp(ctk.CTk):
         for w in self.backup_results_frame.winfo_children():
             w.destroy()
         self.backup_results_frame.pack_forget()
+
+    # ── Live Sports ───────────────────────────────────────────────────────────
+
+    def _toggle_sports_section(self):
+        self._sports_expanded = not self._sports_expanded
+        if self._sports_expanded:
+            self._sports_body.pack(fill="x")
+            self._sports_toggle_btn.configure(text="▼  Live Sports Today")
+            if not self.sports_scroll.winfo_children():
+                self._fetch_sports()
+        else:
+            self._sports_body.pack_forget()
+            self._sports_toggle_btn.configure(text="▶  Live Sports Today")
+
+    def _fetch_sports(self, *args):
+        league = self._sports_league.get()
+        for w in self.sports_scroll.winfo_children(): w.destroy()
+        ctk.CTkLabel(self.sports_scroll, text=f"Loading {league} schedule...", text_color="gray").pack(pady=10)
+
+        def task():
+            sport_map = {"NHL": "hockey/nhl", "NBA": "basketball/nba", "NFL": "football/nfl", "MLB": "baseball/mlb"}
+            # Explicitly request today's date to prevent ESPN from automatically rolling forward to tomorrow's games
+            today_str = datetime.datetime.now().strftime("%Y%m%d")
+            url = f"https://site.api.espn.com/apis/site/v2/sports/{sport_map[league]}/scoreboard?dates={today_str}"
+            try:
+                r = requests.get(url, timeout=8)
+                data = r.json()
+                events = data.get("events", [])
+                self.after(0, lambda: self._render_sports(events, league))
+            except Exception as e:
+                self.after(0, lambda: self._render_sports_error(str(e)))
+        threading.Thread(target=task, daemon=True).start()
+
+    def _render_sports_error(self, err):
+        for w in self.sports_scroll.winfo_children(): w.destroy()
+        ctk.CTkLabel(self.sports_scroll, text=f"Error loading schedule:\n{err}", text_color="#e74c3c").pack(pady=10)
+
+    def _render_sports(self, events, league):
+        for w in self.sports_scroll.winfo_children(): w.destroy()
+        if not events:
+            ctk.CTkLabel(self.sports_scroll, text="No games scheduled for today.", text_color="gray").pack(pady=10)
+            return
+
+        durations = {"NHL": 210, "NBA": 180, "NFL": 240, "MLB": 240}
+        default_dur = durations.get(league, 210)
+
+        today = datetime.date.today()
+        todays_events = []
+
+        for event in events:
+            name = event.get("shortName", event.get("name", "Unknown Game"))
+            date_str = event.get("date", "")
+            local_time = ""
+            local_dt = None
+            try:
+                ds = date_str.replace("Z", "+00:00")
+                utc_dt = datetime.datetime.fromisoformat(ds)
+                local_dt = utc_dt.astimezone()
+                local_time = local_dt.strftime("%I:%M %p")
+            except Exception:
+                try:
+                    utc_dt = datetime.datetime.strptime(date_str, "%Y-%m-%dT%H:%MZ")
+                    utc_dt = utc_dt.replace(tzinfo=datetime.timezone.utc)
+                    local_dt = utc_dt.astimezone()
+                    local_time = local_dt.strftime("%I:%M %p")
+                except Exception:
+                    local_time = "Unknown Time"
+
+            # Filter out games that don't match today's local date
+            if local_dt and local_dt.date() != today:
+                continue
+
+            todays_events.append((event, local_dt, local_time, name))
+
+        if not todays_events:
+            ctk.CTkLabel(self.sports_scroll, text="No games scheduled for today.", text_color="gray").pack(pady=10)
+            return
+
+        for event, local_dt, local_time, name in todays_events:
+            status = event.get("status", {}).get("type", {}).get("description", "")
+            if "In Progress" in status or "Halftime" in status:
+                local_time = "LIVE NOW"
+            elif "Final" in status:
+                local_time = "FINAL"
+
+            card = ctk.CTkFrame(self.sports_scroll, fg_color="#3a3b3b", corner_radius=6)
+            card.pack(fill="x", pady=3, padx=4)
+
+            top = ctk.CTkFrame(card, fg_color="transparent")
+            top.pack(fill="x", padx=8, pady=(6, 2))
+
+            ctk.CTkLabel(top, text=name, font=("Arial", 12, "bold"), anchor="w").pack(side="left")
+            ctk.CTkLabel(top, text=local_time, font=("Arial", 11), text_color="#aaaaaa").pack(side="right")
+
+            bot = ctk.CTkFrame(card, fg_color="transparent")
+            bot.pack(fill="x", padx=8, pady=(0, 6))
+
+            networks = []
+            try:
+                for b in event.get("competitions", [{}])[0].get("broadcasts", []):
+                    for n in b.get("names", []):
+                        networks.append(n)
+            except Exception:
+                pass
+
+            networks = list(dict.fromkeys(networks))
+
+            if networks:
+                ctk.CTkLabel(bot, text="Find TV:", font=("Arial", 10), text_color="gray").pack(side="left", padx=(0, 6))
+                for net in networks:
+                    btn = ctk.CTkButton(bot, text=net, width=40, height=20, font=("Arial", 10),
+                                        fg_color="#2563eb", hover_color="#1d4ed8",
+                                        command=lambda n=net, dt=local_dt, d=default_dur: self._apply_sport_game(n, dt, d))
+                    btn.pack(side="left", padx=2)
+
+            # Team search fallback/addition
+            search_str = name.replace("@", "").replace("VS", "").strip()
+            t_btn = ctk.CTkButton(bot, text="Search Teams" if networks else "Find by Team", width=60, height=20, font=("Arial", 10),
+                                  fg_color="#484949", hover_color="#575959",
+                                  command=lambda s=search_str, dt=local_dt, d=default_dur: self._apply_sport_game(s, dt, d))
+            t_btn.pack(side="right", padx=2)
+        
+        self._bind_scroll_tree(self.sports_scroll)
+
+    def _apply_sport_game(self, query, start_dt, duration):
+        if start_dt:
+            self._set_epg_time(start_dt.strftime("%I:%M %p"), duration)
+        self.search_entry.configure(state="normal")
+        self.search_entry.delete(0, "end")
+        self.search_entry.insert(0, query)
+        self._on_search_key()
+        self._log(f"Pre-filled schedule info for: {query}")
 
     # ── EPG ───────────────────────────────────────────────────────────────────
 
