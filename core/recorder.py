@@ -33,6 +33,11 @@ class RecordingJob:
 
         self._pending_logs = []   # log lines queued by bg thread, drained by UI tick
 
+        # UI widget refs — set by IPTVRecorderApp._add_recording_card(); None until then
+        self.card_frame   = None
+        self.status_label = None
+        self.stop_btn     = None
+
 
 def run_job(job):
     """
