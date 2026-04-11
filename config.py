@@ -21,6 +21,7 @@ else:
 
 FAVORITES_FILE   = os.path.join(_APP_DIR, "favorites.json")
 CREDENTIALS_FILE = os.path.join(_APP_DIR, "credentials.json")
+SETTINGS_FILE    = os.path.join(_APP_DIR, "settings.json")
 
 WEB_PORT = 8080
 

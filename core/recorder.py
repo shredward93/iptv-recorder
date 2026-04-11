@@ -63,7 +63,7 @@ def run_job(job):
             break
 
         stream_url = f"{config.SERVER_URL.rstrip('/')}/live/{config.USERNAME}/{config.PASSWORD}/{active_id}.ts"
-        out = f"{base_path}.mp4" if segment == 0 else f"{base_path}_part{segment}.mp4"
+        out = f"{base_path}.ts" if segment == 0 else f"{base_path}_part{segment}.ts"
         job.output_file = out
 
         cmd = [
@@ -145,14 +145,14 @@ def run_job(job):
     # ── Merge segments if FFmpeg restarted mid-recording ─────────────────────
     if segment > 0:
         parts = (
-            [f"{base_path}.mp4"] +
-            [f"{base_path}_part{i}.mp4" for i in range(1, segment + 1)]
+            [f"{base_path}.ts"] +
+            [f"{base_path}_part{i}.ts" for i in range(1, segment + 1)]
         )
         parts = [p for p in parts if os.path.exists(p) and os.path.getsize(p) > 0]
 
         if len(parts) > 1:
             concat_txt = base_path + "_concat.txt"
-            merged_tmp = base_path + "_merged.mp4"
+            merged_tmp = base_path + "_merged.ts"
             merged_ok  = False
             try:
                 with open(concat_txt, "w") as f:
@@ -166,7 +166,7 @@ def run_job(job):
                     **config._SUBPROCESS_FLAGS,
                 )
                 if os.path.exists(merged_tmp) and os.path.getsize(merged_tmp) > 0:
-                    final = f"{base_path}.mp4"
+                    final = f"{base_path}.ts"
                     os.replace(merged_tmp, final)
                     for p in parts[1:]:
                         try: os.remove(p)

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IPTV Remote</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#111827;color:#e5e7eb;font-family:system-ui,sans-serif;padding:16px;max-width:480px;margin:auto}
+h1{font-size:20px;font-weight:700;margin-bottom:2px}
+.sub{font-size:12px;color:#6b7280;margin-bottom:16px}
+.section{background:#1f2937;border-radius:12px;padding:14px;margin-bottom:14px}
+.sec-title{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#6b7280;margin-bottom:10px;font-weight:600;cursor:pointer;display:flex;justify-content:space-between;align-items:center}
+.card{background:#111827;border-radius:8px;padding:12px;margin-bottom:8px}
+.card-name{font-weight:600;font-size:15px;margin-bottom:4px}
+.card-status{font-size:12px;color:#9ca3af;margin-bottom:8px}
+.rec-status{color:#ef4444}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:8px 14px;border-radius:8px;border:none;font-size:13px;font-weight:500;cursor:pointer;transition:opacity .15s;white-space:nowrap}
+.btn:active{opacity:.7}
+.btn-sm{padding:5px 10px;font-size:12px}
+.btn-red{background:#dc2626;color:#fff}
+.btn-blue{background:#2563eb;color:#fff}
+.btn-green{background:#16a34a;color:#fff}
+.btn-gray{background:#374151;color:#e5e7eb}
+.fav-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #374151}
+.fav-row:last-child{border-bottom:none}
+.fav-name{flex:1;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+input{width:100%;background:#111827;color:#e5e7eb;border:1px solid #374151;border-radius:8px;padding:10px 12px;font-size:14px;margin-bottom:8px;outline:none}
+input:focus{border-color:#2563eb}
+.empty{color:#6b7280;font-size:13px;text-align:center;padding:12px 0}
+.badge{display:inline-block;background:#dc2626;color:#fff;font-size:10px;font-weight:700;padding:2px 5px;border-radius:4px;margin-right:4px}
+.overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:10;padding:20px;overflow-y:auto}
+.modal{background:#1f2937;border-radius:16px;padding:20px;max-width:440px;margin:60px auto}
+.modal h2{font-size:16px;margin-bottom:14px}
+.modal-btns{display:flex;gap:8px;margin-top:4px}
+.result-item{padding:10px 6px;border-bottom:1px solid #374151;cursor:pointer;font-size:14px}
+.result-item:active{background:#374151;border-radius:6px}
+.result-item:last-child{border-bottom:none}
+.sel-card{background:#111827;border-radius:8px;padding:12px;margin-top:8px}
+.sel-name{font-weight:600;font-size:15px;margin-bottom:8px}
+.sel-btns{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.epg-row{padding:7px 0;border-bottom:1px solid #374151}
+.epg-row:last-child{border-bottom:none}
+.epg-now{background:#1e293b;border-radius:6px;padding:8px;margin:2px 0}
+.epg-hdr{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.epg-time{font-size:11px;color:#9ca3af;flex:1}
+.epg-title{font-size:13px;font-weight:500}
+.epg-desc{font-size:11px;color:#6b7280;margin-top:2px}
+.log-line{font-size:11px;color:#9ca3af;padding:2px 0;font-family:monospace;word-break:break-all}
+</style>
+</head>
+<body>
+<h1>IPTV Recorder</h1>
+<div class="sub" id="srv-status">Connecting…</div>
+
+<div class="section">
+  <div class="sec-title" style="cursor:default">Find Channel</div>
+  <div id="backup-status" style="font-size:12px; color:#3b82f6; margin-bottom:8px; display:none;">
+    Backup: <span id="backup-name-disp" style="font-weight:600"></span>
+    <span onclick="clearBackup()" style="cursor:pointer; text-decoration:underline; margin-left:8px; color:#9ca3af;">Clear</span>
+  </div>
+  <input type="search" id="search-input" placeholder="Search 300k+ channels…" oninput="onSearch()" autocomplete="off">
+  <div id="search-results"></div>
+  <div id="sel-card" style="display:none">
+    <div class="sel-card">
+      <div class="sel-name" id="sel-name"></div>
+      <div class="sel-btns">
+        <button class="btn btn-red btn-sm" onclick="openModal(true)">Record Now</button>
+        <button class="btn btn-blue btn-sm" onclick="openModal(false)">Schedule</button>
+        <button class="btn btn-sm btn-gray" id="fav-btn" onclick="toggleFav()">Save</button>
+        <button class="btn btn-gray btn-sm" onclick="setBackup()">Set Backup</button>
+      </div>
+      <div id="epg-panel"><div class="empty">Loading guide…</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="sec-title" style="cursor:default">Active Recordings</div>
+  <div id="recordings"><div class="empty">No active recordings</div></div>
+</div>
+
+<div class="section">
+  <div class="sec-title" style="cursor:default">Saved Channels</div>
+  <div id="favorites"><div class="empty">No saved channels yet</div></div>
+</div>
+
+<div class="section">
+  <div class="sec-title" onclick="toggleLog()">Recording Log <span id="log-arrow">▶</span></div>
+  <div id="log-panel" style="display:none;max-height:220px;overflow-y:auto;margin-top:6px"></div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h2 id="modal-title">Schedule Recording</h2>
+    <input type="text" id="m-time" placeholder="Start time (07:00 PM)">
+    <input type="number" id="m-dur" placeholder="Duration (minutes)" value="180">
+    <div class="modal-btns">
+      <button class="btn btn-green" style="flex:1" onclick="confirmSchedule()">Schedule</button>
+      <button class="btn btn-gray" onclick="closeModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let selId=null,selName=null,allFavs=[],searchTimer=null,logOpen=false,isRecordNow=false;
+
+function d64(s){try{return atob(s)}catch(e){return s||''}}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function fmt12(ts){const d=new Date(ts*1000);let h=d.getHours(),m=d.getMinutes();const p=h>=12?'PM':'AM';h=h%12||12;return h+':'+(m<10?'0'+m:m)+' '+p}
+
+// ── Status / Recordings ───────────────────────────────────────────────────────
+function refreshStatus(){
+  fetch('/api/status').then(r=>r.json()).then(d=>{
+    document.getElementById('srv-status').textContent=d.status;
+    const bDisp=document.getElementById('backup-status');
+    if(d.backup_name){
+      document.getElementById('backup-name-disp').textContent=d.backup_name;
+      bDisp.style.display='block';
+    }else{
+      bDisp.style.display='none';
+    }
+    const el=document.getElementById('recordings');
+    if(!d.recordings.length){el.innerHTML='<div class="empty">No active recordings</div>';return}
+    el.innerHTML=d.recordings.map((r,i)=>`
+      <div class="card">
+        <div class="card-name">${esc(r.name)}</div>
+        <div class="card-status${r.status==='recording'?' rec-status':''}">${esc(r.status_text)}</div>
+        ${r.stoppable?`<button class="btn btn-red btn-sm" onclick="stopJob(${i})">Stop</button>`:''}
+      </div>`).join('');
+  }).catch(()=>{});
+}
+
+// ── Favorites ─────────────────────────────────────────────────────────────────
+function refreshFavs(){
+  fetch('/api/favorites').then(r=>r.json()).then(favs=>{
+    allFavs=favs;
+    const el=document.getElementById('favorites');
+    if(!favs.length){el.innerHTML='<div class="empty">No saved channels yet</div>';return}
+    el.innerHTML=favs.map(f=>`
+      <div class="fav-row">
+        <span class="fav-name" onclick="selectFav('${esc(f.id)}','${esc(f.name)}')">${esc(f.name)}</span>
+        <button class="btn btn-blue btn-sm" onclick="selectFav('${esc(f.id)}','${esc(f.name)}')">Select</button>
+        <button class="btn btn-gray btn-sm" onclick="removeFav('${esc(f.name)}')">✕</button>
+      </div>`).join('');
+    updateFavBtn();
+  }).catch(()=>{});
+}
+
+function selectFav(id,name){document.getElementById('search-input').value='';selectChannel(id,name);window.scrollTo({top:0,behavior:'smooth'});}
+
+function updateFavBtn(){
+  if(!selId)return;
+  const saved=allFavs.some(f=>f.id===selId);
+  const btn=document.getElementById('fav-btn');
+  btn.textContent=saved?'Saved ✓':'Save';
+  btn.className='btn btn-sm '+(saved?'btn-green':'btn-gray');
+}
+
+function toggleFav(){
+  if(!selId)return;
+  const saved=allFavs.some(f=>f.id===selId);
+  const url=saved?'/api/favorites/remove':'/api/favorites/add';
+  const body=saved?{name:selName}:{name:selName,id:selId};
+  fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(()=>refreshFavs());
+}
+
+function removeFav(name){
+  fetch('/api/favorites/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})
+    .then(()=>refreshFavs());
+}
+
+// ── Channel Search ────────────────────────────────────────────────────────────
+function onSearch(){
+  clearTimeout(searchTimer);
+  const q=document.getElementById('search-input').value.trim();
+  if(!q){document.getElementById('search-results').innerHTML='';return}
+  searchTimer=setTimeout(()=>{
+    fetch('/api/channels?q='+encodeURIComponent(q))
+      .then(r=>r.json()).then(renderResults).catch(()=>{});
+  },350);
+}
+
+function renderResults(channels){
+  const el=document.getElementById('search-results');
+  if(!channels.length){el.innerHTML='<div class="empty">No matches</div>';return}
+  el.innerHTML=channels.map(c=>`<div class="result-item" onclick="selectChannel('${esc(c.id)}','${esc(c.name)}')">${esc(c.name)}</div>`).join('');
+}
+
+function selectChannel(id,name){
+  selId=id;selName=name;
+  document.getElementById('search-input').value=name;
+  document.getElementById('search-results').innerHTML='';
+  document.getElementById('sel-name').textContent=name;
+  document.getElementById('sel-card').style.display='block';
+  document.getElementById('epg-panel').innerHTML='<div class="empty">Loading guide…</div>';
+  updateFavBtn();
+  fetch('/api/epg?channel_id='+id).then(r=>r.json()).then(d=>renderEpg(d.listings))
+    .catch(()=>{document.getElementById('epg-panel').innerHTML='<div class="empty">No guide data</div>';});
+}
+
+// ── EPG ───────────────────────────────────────────────────────────────────────
+function renderEpg(listings){
+  const el=document.getElementById('epg-panel');
+  if(!listings||!listings.length){el.innerHTML='<div class="empty">No guide data</div>';return}
+  const now=Date.now()/1000;
+  el.innerHTML=listings.map(l=>{
+    const title=d64(l.title||'');
+    const desc=l.description?d64(l.description):'';
+    const isNow=l.start_timestamp<=now&&now<l.stop_timestamp;
+    const t=fmt12(l.start_timestamp);
+    const d=Math.max(1, Math.round((l.stop_timestamp - l.start_timestamp) / 60));
+    return `<div class="epg-row${isNow?' epg-now':''}">
+      <div class="epg-hdr">
+        ${isNow?'<span class="badge">NOW</span>':''}
+        <span class="epg-time">${fmt12(l.start_timestamp)} – ${fmt12(l.stop_timestamp)}</span>
+        <button class="btn btn-gray btn-sm" onclick="setEpgTime('${esc(t)}', ${d})">Set</button>
+      </div>
+      <div class="epg-title">${esc(title)}</div>
+      ${desc?`<div class="epg-desc">${esc(desc.substring(0,120))}</div>`:''}
+    </div>`;
+  }).join('');
+}
+
+function setEpgTime(t, d){document.getElementById('m-time').value=t;if(d)document.getElementById('m-dur').value=d;openModal(false)}
+
+// ── Schedule modal ────────────────────────────────────────────────────────────
+function openModal(now=false){
+  if(!selId){alert('Select a channel first');return}
+  isRecordNow=now;
+  document.getElementById('modal-title').textContent=now?'Record Now: '+selName:'Schedule: '+selName;
+  document.getElementById('m-time').style.display=now?'none':'block';
+  document.getElementById('overlay').style.display='block';
+}
+function closeModal(){document.getElementById('overlay').style.display='none'}
+function confirmSchedule(){
+  const dur=parseInt(document.getElementById('m-dur').value);
+  if(!dur){alert('Enter duration');return}
+  let time='NOW';
+  if(!isRecordNow){
+    time=document.getElementById('m-time').value.trim();
+    if(!time){alert('Enter a start time');return}
+  }
+  fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({channel_id:selId,channel_name:selName,start_time:time,duration_mins:dur})
+  }).then(r=>r.json()).then(d=>{closeModal();alert(d.message)}).catch(()=>alert('Error'));
+}
+function setBackup(){
+  if(!selId)return;
+  fetch('/api/backup/set',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id:selId,name:selName})
+  }).then(r=>r.json()).then(d=>{refreshStatus();alert(d.message);}).catch(()=>alert('Error'));
+}
+function clearBackup(){
+  fetch('/api/backup/clear',{method:'POST'}).then(()=>refreshStatus());
+}
+function stopJob(i){
+  if(!confirm('Stop this recording?'))return;
+  fetch('/api/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index:i})})
+    .then(r=>r.json()).then(d=>alert(d.message));
+}
+
+// ── Log ───────────────────────────────────────────────────────────────────────
+function toggleLog(){
+  logOpen=!logOpen;
+  document.getElementById('log-panel').style.display=logOpen?'block':'none';
+  document.getElementById('log-arrow').textContent=logOpen?'▼':'▶';
+  if(logOpen)refreshLog();
+}
+function refreshLog(){
+  fetch('/api/log').then(r=>r.json()).then(d=>{
+    document.getElementById('log-panel').innerHTML=
+      d.entries.slice().reverse().map(e=>`<div class="log-line">${esc(e)}</div>`).join('');
+  }).catch(()=>{});
+}
+
+document.getElementById('overlay').addEventListener('click',e=>{
+  if(e.target===document.getElementById('overlay'))closeModal();
+});
+
+refreshStatus();refreshFavs();
+setInterval(refreshStatus,2000);
+setInterval(refreshFavs,20000);
+setInterval(()=>{if(logOpen)refreshLog()},5000);
+</script>
+</body>
+</html>
