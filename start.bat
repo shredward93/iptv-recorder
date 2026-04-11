@@ -1,9 +1,9 @@
 @echo off
 cd /d "%~dp0"
 
-if exist iptv_recorder.py (
-    start "" pythonw iptv_recorder.py
+if exist main.py (
+    start "" pythonw main.py
 ) else (
-    echo Error: iptv_recorder.py not found in this folder!
+    echo Error: main.py not found in this folder!
     pause
 )
