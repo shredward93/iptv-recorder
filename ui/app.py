@@ -50,7 +50,7 @@ class IPTVRecorderApp(ctk.CTk):
         self.channel_map           = {}
         self.all_channel_names     = []
         self.recording_jobs        = []
-        self.output_dir            = os.path.expanduser("~")
+        self.output_dir            = config._APP_DIR
         self._load_settings()
         self.m3u_text              = ""
         self._fetch_start          = datetime.datetime.now()
@@ -110,7 +110,7 @@ class IPTVRecorderApp(ctk.CTk):
         fav_header = ctk.CTkFrame(self.fav_section, fg_color="transparent")
         fav_header.pack(fill="x")
         ctk.CTkLabel(fav_header, text="Saved Channels", font=("Arial", 12, "bold"), anchor="w").pack(side="left")
-        _fav_wrapper = ctk.CTkFrame(self.fav_section, height=55, fg_color="transparent")
+        _fav_wrapper = ctk.CTkFrame(self.fav_section, height=120, fg_color="transparent")
         _fav_wrapper.pack(fill="x", pady=(4, 0))
         _fav_wrapper.pack_propagate(False)
         self.fav_scroll = ctk.CTkScrollableFrame(_fav_wrapper, fg_color="#2E2F2F")
@@ -166,7 +166,7 @@ class IPTVRecorderApp(ctk.CTk):
         self.search_entry.pack(fill="x", padx=15, pady=(0, 4))
         self.search_entry.bind("<KeyRelease>", self._on_search_key)
 
-        self.results_frame = ctk.CTkScrollableFrame(panel, height=130, fg_color="#2E2F2F")
+        self.results_frame = ctk.CTkScrollableFrame(panel, height=160, fg_color="#2E2F2F")
         self._results_anchor = ctk.CTkFrame(panel, height=0, fg_color="transparent")
         self._results_anchor.pack(fill="x", padx=15)
 
@@ -189,8 +189,10 @@ class IPTVRecorderApp(ctk.CTk):
         self.preview_btn.pack(side="right", padx=(4, 0))
 
         # EPG panel — collapsible, hidden by default
-        _epg_hdr = ctk.CTkFrame(panel, fg_color="transparent")
-        _epg_hdr.pack(fill="x", padx=15, pady=(0, 2))
+        _epg_section = ctk.CTkFrame(panel, fg_color="transparent")
+        _epg_section.pack(fill="x", padx=15, pady=(0, 2))
+        _epg_hdr = ctk.CTkFrame(_epg_section, fg_color="transparent")
+        _epg_hdr.pack(fill="x")
         self._epg_toggle_btn = ctk.CTkButton(
             _epg_hdr, text="▶  Program Guide", font=("Arial", 11, "bold"),
             fg_color="transparent", hover_color="#3a3b3b", anchor="w",
@@ -198,7 +200,7 @@ class IPTVRecorderApp(ctk.CTk):
         self._epg_toggle_btn.pack(side="left", fill="x", expand=True)
         self._epg_expanded = False
 
-        _epg_wrapper = ctk.CTkFrame(panel, height=150, fg_color="transparent")
+        _epg_wrapper = ctk.CTkFrame(_epg_section, height=200, fg_color="transparent")
         _epg_wrapper.pack_propagate(False)
         self.epg_frame = ctk.CTkScrollableFrame(_epg_wrapper, fg_color="#2E2F2F")
         self.epg_frame.pack(fill="both", expand=True)
@@ -625,6 +627,8 @@ class IPTVRecorderApp(ctk.CTk):
         self._epg_channel_id = self.selected_channel_id
         self._epg_result = None
         self._show_epg_loading()
+        if not self._epg_expanded:
+            self._toggle_epg_section()
         threading.Thread(target=self._fetch_epg, args=(self.selected_channel_id,), daemon=True).start()
 
     # ── Backup Channel Search ─────────────────────────────────────────────────
@@ -787,7 +791,15 @@ class IPTVRecorderApp(ctk.CTk):
                                         command=lambda n=net, dt=local_dt, d=default_dur: self._apply_sport_game(n, dt, d))
                     btn.pack(side="left", padx=2)
 
-            search_str = name.replace("@", "").replace("VS", "").strip()
+            full_team_names = []
+            try:
+                for comp in event.get("competitions", [{}])[0].get("competitors", []):
+                    dn = comp.get("team", {}).get("displayName", "")
+                    if dn:
+                        full_team_names.append(dn)
+            except Exception:
+                pass
+            search_str = " ".join(full_team_names) if full_team_names else name.replace("@", "").replace("VS", "").strip()
             t_btn = ctk.CTkButton(bot, text="Search Teams" if networks else "Find by Team",
                                   width=60, height=20, font=("Arial", 10),
                                   fg_color="#484949", hover_color="#575959",
@@ -810,7 +822,7 @@ class IPTVRecorderApp(ctk.CTk):
     def _toggle_epg_section(self):
         self._epg_expanded = not self._epg_expanded
         if self._epg_expanded:
-            self._epg_wrapper.pack(fill="x", padx=15, pady=(0, 6))
+            self._epg_wrapper.pack(fill="x", pady=(4, 0))
             self._epg_toggle_btn.configure(text="▼  Program Guide")
         else:
             self._epg_wrapper.pack_forget()

@@ -1,157 +1,157 @@
 # Whats Next — ELITE IPTV Recorder
 
 <original_task>
-Bug fixes and UX improvements to the existing monolithic `iptv_recorder.py` desktop app:
-1. Fix corrupt/unplayable MP4 recording output
-2. Fix EPG guide expansion causing layout shift (pushing buttons off-screen)
-3. Fix entire bottom of the UI being hidden on app open
-4. Merge `full-remote-features` branch into `main`
+Two tasks:
+1. Modularize the monolithic IPTV Recorder (`iptv_recorder.py`, ~2156 lines) into a clean package structure — completed in prior sessions.
+2. Merge all stale feature branches into `main` without losing the NHL/league scoreboard feature added directly to `main`.
 </original_task>
 
 <work_completed>
 
-## Recording Fix
-- **Problem:** ffmpeg was remuxing `.ts` stream into `.mp4` with `-c copy`, causing "Invalid argument" and "Conversion failed!" errors due to codec/container mismatch (AC3, MP2, MPEG-2 video are not universally supported in MP4)
-- **Attempted fixes that failed:**
-  - `-bsf:a aac_adtstoasc` — broke non-AAC streams ("Invalid argument")
-  - `-movflags frag_keyframe+empty_moov+default_base_moof` — "Conversion failed!"
-- **Final fix:** Changed output extension from `.mp4` to `.ts` throughout — zero remuxing needed since the stream is already MPEG-TS
-  - Line ~1844: `out = f"{base_path}.ts"` (was `.mp4`)
-  - Merge logic at lines ~1972, ~1997, ~1999: all `.mp4` → `.ts`
-  - No ffmpeg flags added — clean `-c copy` passthrough
+## Modularization (completed in prior sessions — verified this session)
 
-## EPG Layout Shift Fix
-- **Problem:** `epg_frame` was created but not packed at startup; `_show_epg()` and `_show_epg_loading()` called `.pack()` dynamically on channel select, shoving time/folder/button controls off-screen
-- **Fix:** Made EPG a collapsible section (hidden by default):
-  - Added `▶ Program Guide` toggle button (`self._epg_toggle_btn`)
-  - `_epg_wrapper` (height=150, `pack_propagate(False)`) holds `epg_frame` and is pack/unpacked on toggle
-  - Added `_toggle_epg_section()` method
-  - When guide data loads, toggle button shows `✓` indicator (`▶ Program Guide ✓`)
-  - Removed all `.pack()` calls from `_show_epg_loading()` and `_show_epg()`
+Final package structure committed to `main`:
 
-## Backup Channel Collapsible
-- **Problem:** Backup Channel section was always visible (~120px), eating vertical space for an optional feature
-- **Fix:** Made it collapsible behind `▶ Backup Channel` toggle (hidden by default)
-  - `self._backup_body` frame holds the search entry, results, and sel row
-  - Added `_toggle_backup_section()` method
-  - Label "optional" shown to the right of toggle
+```
+main.py                  ← thin entrypoint (_check_ffmpeg, load_credentials, app.mainloop)
+config.py                ← APP_VERSION, _SUBPROCESS_FLAGS, _BUNDLE_DIR, FAVORITES_FILE,
+                            CREDENTIALS_FILE, SETTINGS_FILE, WEB_PORT, credential globals
+core/__init__.py
+core/credentials.py      ← load_credentials(), save_credentials()
+core/channels.py         ← fetch_channels()
+core/epg.py              ← fetch_epg(), decode_epg_text()
+core/favorites.py        ← load_favorites(), save_favorites()
+core/recorder.py         ← RecordingJob dataclass + run_job()
+core/tunnel.py           ← TunnelManager class
+core/web_server.py       ← WebContext dataclass + RemoteHandler + start_web_server()
+ui/__init__.py
+ui/app.py                ← IPTVRecorderApp(ctk.CTk) — full refactored UI class
+ui/dialogs.py            ← SetupWizard, CredentialsDialog
+static/remote.html       ← mobile web remote UI (extracted from embedded string)
+```
 
-## Favorites Scroll Height Fix
-- **Problem:** `CTkScrollableFrame(height=75)` was not constraining its rendered height — the frame expanded to fill content regardless of `height` parameter
-- **Fix:** Wrapped `fav_scroll` in a `CTkFrame(height=55)` with `pack_propagate(False)`, then packed `fav_scroll` with `fill="both", expand=True` inside it — this properly enforces the 55px constraint
+Key architectural rules in place:
+- `core/` has zero UI imports
+- `ui/` never calls FFmpeg directly
+- `WebContext` dataclass bridges HTTP handler and app without circular imports
+- `TunnelManager` encapsulates InstaTunnel subprocess with thread-safe attribute polling
+- `RecordingJob` has `card_frame`, `status_label`, `stop_btn = None` stubs (set later by `_add_recording_card`)
+- `start.bat` updated to launch `main.py` instead of `iptv_recorder.py`
 
-## Git
-- Committed all changes to `full-remote-features` with message: "fix recording output, layout, and UX improvements"
-- Merged `full-remote-features` → `main` with `--no-ff` merge commit (`77ca5e0`)
-- Currently on `main` branch, clean working tree
+## Branch cleanup (this session)
+
+- `main` already contained: NHL/league scoreboard (`7090d36`), modular split (`9e853ff`), and everything from `full-remote-features` via merge `77ca5e0`
+- `full-remote-features` and `modular-architecture` were fully behind `main` — nothing unique to preserve
+- Deleted local branches: `full-remote-features`, `modular-architecture`
+- Deleted remote branch: `full-remote-features` (`modular-architecture` was never on remote)
+- `modularize` branch still exists locally — stale, safe to delete
+
+## Auto-compact setting
+
+- Created `.claude/settings.json` with `"autoCompact": true`
 
 </work_completed>
 
 <work_remaining>
 
-## Immediate Next Session Goal: Modular Architecture + Android TV Foundation
+### Housekeeping
 
-### Step 1 — Create new branch
-```bash
-git checkout -b modular-architecture
-```
+1. **Delete stale `modularize` branch**:
+   ```bash
+   git branch -D modularize
+   ```
 
-### Step 2 — Run `/senior-architect` skill
-Use the skill to produce a full architecture plan before touching any code. Key inputs to give it:
-- Current state: single monolithic file `iptv_recorder.py` (~2100 lines)
-- Target structure from `ROADMAP.md`:
-  ```
-  core/recorder.py      # RecordingJob, FFmpeg logic
-  core/channels.py      # fetch_channels, EPG fetch/decode
-  core/favorites.py     # load/save favorites JSON
-  core/tunnel.py        # InstaTunnel process management
-  core/web_server.py    # HTTP server + all /api/* endpoints
-  config.py             # constants, credentials loading/saving
-  ui/app.py             # CTkApp main window, _build_ui
-  ui/dialogs.py         # SetupWizard, CredentialsDialog, SettingsDialog
-  ```
-- Future target: Android TV companion app that talks to `core/web_server.py` as its backend "brain"
-- Frontend modernization options (README/ROADMAP): Option A (web UI as primary, tray icon) or Option B (PyWebView)
+2. **Verify end-to-end startup** — run the app from `main.py` once to confirm all module imports resolve cleanly:
+   ```bash
+   python main.py
+   ```
 
-### Step 3 — README cleanup
-- README still says files save as `.mp4` (line 6: "saves them as `.mp4` files") — update to `.ts`
-- Remove outdated/contradictory roadmap item (`.exe` listed twice, one checked one not)
-- Update prerequisites — Node.js is required for InstaTunnel, not optional in practice
+### Android TV API expansion (from ROADMAP — not started)
 
-### Step 4 — Modular refactor execution
-After architect plan is approved, split `iptv_recorder.py` into modules per the plan. Key refactor notes:
-- `RecordingJob` dataclass (lines ~1800–2050) → `core/recorder.py`
-- `HTTPServer` request handler (lines ~430–500) → `core/web_server.py`
-- Channel/EPG fetch logic (lines ~1452–1570) → `core/channels.py`
-- Favorites JSON read/write (lines ~1155–1215) → `core/favorites.py`
-- InstaTunnel `subprocess.Popen` logic (lines ~1250–1310) → `core/tunnel.py`
-- `SetupWizard`, `CredentialsDialog`, `SettingsDialog` (lines ~570–900) → `ui/dialogs.py`
-- `IPTVRecorderApp._build_ui()` and all CTk widget code → `ui/app.py`
-- Credentials/config constants (lines ~30–75) → `config.py`
+Add these endpoints to `core/web_server.py`:
+- `GET /api/info` — app version, server name, uptime
+- `GET /api/channels/all` — full channel list (paginated)
+- `GET /api/recordings` — list of active/scheduled recordings
+- `GET /api/stream/live/{channel_id}` — proxied or redirect stream URL
+- `POST /api/record` — schedule a new recording job
+- `DELETE /api/record/{id}` — cancel a recording
 
-### Step 5 — Android TV API design
-Once modular, expose clean REST endpoints from `core/web_server.py` that the Android TV app can consume:
-- `GET /api/channels` — full channel list with IDs
-- `GET /api/epg?channel_id=X` — EPG listings
-- `GET /api/recordings` — active/scheduled jobs
-- `POST /api/record` — start recording job
-- `POST /api/stop?index=N` — stop job
-- `GET /api/stream?channel_id=X` — proxy/redirect to live `.ts` stream URL for playback
+### Stream proxying decision (unresolved)
 
-### Step 6 — Android TV app (separate repo or subfolder)
-Per roadmap: companion Android TV app with:
-- Rich channel guide (EPG grid view)
-- DVR scheduling interface
-- Live stream playback via ExoPlayer
-- Connects to the PC backend over local network (or InstaTunnel for remote)
+Does the Android TV app play streams **directly** from the IPTV provider (PC backend just passes the URL), or does the **PC proxy the stream** (Android → PC → IPTV provider)?
+- Direct: simpler, lower latency, but exposes XtreamCodes credentials to the TV device
+- Proxy: keeps credentials server-side, adds a network hop, requires the PC to handle stream bandwidth
+
+### Web remote modernization (from ROADMAP — not started)
+
+Expand `static/remote.html` into a full SPA. Senior architect recommended Option A (web SPA as primary UI, CTk becomes a tray icon / background service) over Option B (PyWebView), since the API layer is already in place and this aligns with the Android TV goal.
+
+### Android TV Kotlin app (from ROADMAP — not started)
+
+ExoPlayer-based companion app consuming the `/api/*` REST layer over LAN or InstaTunnel.
 
 </work_remaining>
 
 <attempted_approaches>
 
-## Recording Format
-- **`-bsf:a aac_adtstoasc`:** Failed with "Error opening output files: Invalid argument" — filter is AAC-only, stream likely uses AC3 or MP2
-- **`-movflags frag_keyframe+empty_moov+default_base_moof`:** Failed with "Conversion failed!" — fragmented MP4 incompatible with the stream's codec combination
-- **`-movflags +faststart`:** Not tested standalone but skipped after above failures pointed to fundamental container incompatibility
-- **Final answer:** Don't remux at all. `.ts` → `.ts` with `-c copy` is zero-friction
+## Branch deletion — `full-remote-features` local
 
-## EPG Layout
-- **Always-packed EPG (first attempt):** Packed `epg_frame` at build time with fixed height=160 to prevent layout shift — worked for shift, but 160px of empty space at startup made the bottom controls unreachable
-- **Reducing heights (height=130, etc.):** `CTkScrollableFrame` does NOT respect its `height` parameter as a maximum — it renders taller than specified regardless
+First attempt used `git branch -d` (safe delete). Git refused because the local branch was not fully merged into its remote tracking ref `refs/remotes/origin/full-remote-features`. Used `git branch -D` (force) — safe because `main` already contained all relevant commits.
 
-## fav_scroll Height
-- Setting `height=75` then `height=55` directly on `CTkScrollableFrame` had no effect — the frame rendered at content height (~200px for 3 items)
-- Fix required a wrapper `CTkFrame` with `pack_propagate(False)` to enforce the constraint
+## Remote branch `modular-architecture`
+
+Attempted `git push origin --delete modular-architecture` — remote ref did not exist (branch was never pushed). No action needed.
+
+## Auto-compact threshold
+
+User requested 50% threshold. Claude Code's `settings.json` supports `autoCompact: true` but does not expose a configurable percentage threshold — compaction triggers automatically near the context limit. The 50% granularity is not available via project settings.
 
 </attempted_approaches>
 
 <critical_context>
 
-## Project State
-- **Single file:** Everything is in `iptv_recorder.py` (~2100 lines). No tests. No package structure.
-- **Output format:** Recordings now saved as `.ts` (MPEG-TS). README still says `.mp4` — needs update.
-- **Credentials:** Stored in `credentials.json` in user's home directory. Loaded via `_load_credentials()` at startup.
-- **Config constants** (SERVER_URL, USERNAME, PASSWORD, etc.) are module-level globals loaded at import time — this will need to change for modular design (pass as config object).
-- **Web server:** Runs on port 8080, plain Python `http.server.BaseHTTPRequestHandler` subclass. The HTML/JS for the mobile remote is embedded as a giant string literal in the Python file (lines ~150–420).
-- **InstaTunnel:** Uses Node.js CLI (`instatunel`). Spawned as subprocess. Requires Node.js installed.
-- **Threading model:** Recording jobs run in `threading.Thread(daemon=True)`. UI polls results via `self.after(500, self._poll)` loop. No async.
+## Architecture hard rules
 
-## Android TV Architecture Decision Needed
-The roadmap is clear: PC app = backend "brain" (FFmpeg, scheduling, credentials), Android TV = frontend client. The `/api/*` endpoints already exist in embryonic form in the web server — they just need to be extended and made robust for an Android client.
+- `core/` — zero UI imports (no customtkinter, no tkinter)
+- `ui/` — never calls FFmpeg directly; all recording dispatch goes through `threading.Thread(target=run_job, args=(job,), daemon=True)`
+- Threading model: daemon threads + `self.after(1000, _tick)` polling — no asyncio
+- Credentials in `~/.credentials.json` (path = `config.CREDENTIALS_FILE`), loaded into module-level globals in `config.py`, refreshed via `load_credentials()` after settings save
 
-Key decision for architect session: Does Android TV app do its own direct ExoPlayer stream playback (fetching the `.ts` URL directly from the IPTV provider), or does it proxy through the PC? Direct is simpler but exposes credentials to the TV device.
+## Key module interfaces
 
-## Frontend Modernization
-Two options in ROADMAP.md. Recommendation: pursue **Option A** (web UI as primary, CTk as system tray fallback) since the web remote already exists and is mostly functional. PyWebView (Option B) adds complexity and has macOS quirks.
+**`WebContext`** (`core/web_server.py`):
+```python
+WebContext(
+    get_status_fn=callable,      # → dict with jobs/tunnel/port info
+    get_channels_fn=callable,    # (query: str) → list[{name, id}]
+    get_favorites_fn=callable,   # → list[str]
+    get_log_fn=callable,         # → list[str]
+    action_queue=queue.Queue,    # UI actions: {"action": "record", ...}
+)
+```
 
-## CTkScrollableFrame Quirk
-`height` parameter does not enforce a visual maximum height — it sets canvas scroll region. Always use a wrapper `CTkFrame` with `pack_propagate(False)` to enforce fixed heights.
+**`TunnelManager`** (`core/tunnel.py`):
+- `.start()` / `.stop()` — launch/kill InstaTunnel subprocess
+- `.url` — current public URL (None if not connected)
+- `.log` / `.lines` — log output for UI display
 
-## Git State
-- Branch: `main`
-- Last commit: `77ca5e0` — merge commit from `full-remote-features`
-- Working tree: clean
-- No remote push done yet (user can push when ready)
+**`RecordingJob`** (`core/recorder.py`):
+- UI widget stubs: `card_frame`, `status_label`, `stop_btn` — all `None` at construction, set by `IPTVRecorderApp._add_recording_card()`
+- `_pending_logs: list[str]` — log lines queued by bg thread, drained by `_tick()`
+- `finish_msg: tuple[str, str] | None` — `(message, color)` set by bg thread, consumed by `_tick()`
+
+## Distribution constraint
+
+PyInstaller `.exe` build must keep working. `config._BUNDLE_DIR` handles frozen vs. dev path for assets (`ember.json` theme, etc.).
+
+## NHL/scoreboard feature
+
+Committed as `7090d36 league scoreboard` on `main`. Uses NHL API (and possibly other league APIs). This commit was made directly to `main` before modularization — confirm whether its code landed in `ui/app.py` or still references parts of `iptv_recorder.py`.
+
+## GitHub remote
+
+- Repo: `https://github.com/shredward93/iptv-recorder.git`
+- Only `main` branch remains remotely (plus local stale `modularize`)
 
 </critical_context>
 
@@ -159,20 +159,16 @@ Two options in ROADMAP.md. Recommendation: pursue **Option A** (web UI as primar
 
 | Item | Status |
 |------|--------|
-| Recording `.ts` fix | ✅ Complete, committed, merged to main |
-| EPG collapsible toggle | ✅ Complete, committed, merged to main |
-| Backup Channel collapsible | ✅ Complete, committed, merged to main |
-| fav_scroll height constraint | ✅ Complete, committed, merged to main |
-| `full-remote-features` → `main` merge | ✅ Complete |
-| README update (`.mp4` → `.ts`) | ❌ Not done |
-| New `modular-architecture` branch | ❌ Not created |
-| `/senior-architect` planning session | ❌ Not started |
-| Backend modularization | ❌ Not started |
+| Modularization (all core + ui modules) | ✅ Complete, on `main` |
+| `start.bat` → `main.py` | ✅ Complete |
+| Branch cleanup | ✅ Complete |
+| `.claude/settings.json` auto-compact | ✅ Created |
+| `modularize` local branch | ⚠️ Still exists locally — safe to delete |
+| End-to-end app verification (`python main.py`) | ❌ Not run this session |
 | Android TV API endpoints | ❌ Not started |
-| Android TV app | ❌ Not started |
+| Web SPA expansion | ❌ Not started |
+| Android TV Kotlin app | ❌ Not started |
 
-**Currently on:** `main` branch, clean working tree, ready to branch for modular work.
-
-**Next action:** `git checkout -b modular-architecture` then invoke `/senior-architect` skill with the context above.
+**Current branch:** `main`, clean working tree.
 
 </current_state>
